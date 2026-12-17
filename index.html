@@ -1568,5 +1568,872 @@ if(window.speechSynthesis){
   animateNeural();
 })();
 </script>
+<style>
+#orb3d-canvas, #jarvis-sphere-canvas, #jarvis-neural-canvas { display: none !important; }
+#jarvis-core-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+.orb { opacity: 0 !important; pointer-events: none !important; }
+</style>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  if (!window.THREE) return;
+
+  // 1. Останавливаем все старые циклы анимации и удаляем старые канвасы
+  ['orb3d-canvas', 'jarvis-sphere-canvas', 'jarvis-neural-canvas'].forEach(function(id){
+    var c = document.getElementById(id);
+    if (c) {
+      try {
+        var gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
+        if (gl) {
+          var ext = gl.getExtension('WEBGL_lose_context');
+          if (ext) ext.loseContext();
+        }
+      } catch(e){}
+      c.remove();
+    }
+  });
+  // Глушим старые requestAnimationFrame-циклы (наш цикл пойдёт через setTimeout)
+  window.requestAnimationFrame = function(){ return 0; };
+
+  var canvas = document.createElement('canvas');
+  canvas.id = 'jarvis-core-canvas';
+  document.body.appendChild(canvas);
+
+  var renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true });
+  var pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x000000, 0);
+
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 300);
+
+  var worldGroup = new THREE.Group();
+  scene.add(worldGroup);
+
+  var sphereGroup = new THREE.Group();
+  worldGroup.add(sphereGroup);
+
+  var R = 2.25;          // Радиус внешней сферы
+  var CORE_R = 1.15;     // Радиус ядра (увеличено, почти половина сферы)
+
+  var colOrange = 0xff7a00;
+  var colGold = 0xffb84d;
+  var colLight = 0xffe2a8;
+
+  // Вспомогательная текстура свечения
+  function makeGlowTexture(inner, mid, outer) {
+    var c = document.createElement('canvas');
+    c.width = c.height = 128;
+    var ctx = c.getContext('2d');
+    var g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, inner);
+    g.addColorStop(0.28, mid);
+    g.addColorStop(1, outer);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  }
+  var glowTex = makeGlowTexture('rgba(255,250,225,1)', 'rgba(255,165,45,0.85)', 'rgba(255,80,0,0)');
+  var softTex = makeGlowTexture('rgba(255,235,190,0.95)', 'rgba(255,130,25,0.45)', 'rgba(255,60,0,0)');
+
+  // =========================================================
+  // 2. ЯДРО (объёмное, плазменное, с решёткой и кольцами)
+  // =========================================================
+  var coreGroup = new THREE.Group();
+  sphereGroup.add(coreGroup);
+
+  var coreUniforms = {
+    uTime: { value: 0 },
+    uEnergy: { value: 0 },
+    uCoreInner: { value: new THREE.Color(0xfff7d6) },
+    uCoreMid: { value: new THREE.Color(0xffa21a) },
+    uCoreOuter: { value: new THREE.Color(0xff4400) }
+  };
+
+  var corePlasmaMat = new THREE.ShaderMaterial({
+    uniforms: coreUniforms,
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vPos;
+      varying vec3 vView;
+      void main() {
+        vPos = position;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uEnergy;
+      uniform vec3 uCoreInner;
+      uniform vec3 uCoreMid;
+      uniform vec3 uCoreOuter;
+      varying vec3 vNormal;
+      varying vec3 vPos;
+      varying vec3 vView;
+
+      float hash(vec3 p) {
+        p = fract(p * 0.3183099 + 0.1);
+        p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+      float noise(vec3 x) {
+        vec3 i = floor(x);
+        vec3 f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+                       mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+                       mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      float fbm(vec3 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise(p);
+          p = p * 2.05 + vec3(1.7, 9.2, 3.1);
+          a *= 0.5;
+        }
+        return v;
+      }
+      void main() {
+        float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 2.2);
+        float speed = 0.8 + uEnergy * 3.2;
+        vec3 p = normalize(vPos) * (2.2 + uEnergy * 1.6);
+        float n1 = fbm(p + vec3(0.0, uTime * speed * 0.38, uTime * speed * 0.24));
+        float n2 = fbm(p * 1.85 - vec3(uTime * speed * 0.30, 0.0, uTime * speed * 0.33));
+        float plasma = smoothstep(0.25, 0.82, n1 * 0.65 + n2 * 0.55 + uEnergy * 0.22);
+        vec3 col = mix(uCoreOuter, uCoreMid, plasma);
+        col = mix(col, uCoreInner, clamp(pow(plasma, 2.1) + fres * 0.35 + uEnergy * 0.22, 0.0, 1.0));
+        float alpha = clamp(0.78 + plasma * 0.22 + fres * 0.25 + uEnergy * 0.2, 0.0, 1.0);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  var coreMesh = new THREE.Mesh(new THREE.SphereGeometry(CORE_R, 48, 48), corePlasmaMat);
+  coreGroup.add(coreMesh);
+
+  // Геодезическая энергетическая решётка вокруг ядра
+  var coreCageMat = new THREE.MeshBasicMaterial({
+    color: 0xffd27d,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.45,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  var coreCage = new THREE.Mesh(new THREE.IcosahedronGeometry(CORE_R * 1.07, 1), coreCageMat);
+  coreGroup.add(coreCage);
+
+  var coreCage2Mat = new THREE.MeshBasicMaterial({
+    color: 0xff8c1a,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.35,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  var coreCage2 = new THREE.Mesh(new THREE.IcosahedronGeometry(CORE_R * 1.14, 1), coreCage2Mat);
+  coreCage2.rotation.x = 0.7;
+  coreCage2.rotation.y = 0.5;
+  coreGroup.add(coreCage2);
+
+  // Кольца вокруг ядра
+  var coreRings = new THREE.Group();
+  var cr1 = new THREE.Mesh(
+    new THREE.TorusGeometry(CORE_R * 1.18, 0.016, 10, 80),
+    new THREE.MeshBasicMaterial({ color: 0xffe09a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  var cr2 = new THREE.Mesh(
+    new THREE.TorusGeometry(CORE_R * 1.24, 0.012, 10, 80),
+    new THREE.MeshBasicMaterial({ color: 0xff9a26, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  cr2.rotation.x = Math.PI * 0.5;
+  cr2.rotation.y = Math.PI * 0.35;
+  var cr3 = new THREE.Mesh(
+    new THREE.TorusGeometry(CORE_R * 1.30, 0.010, 8, 80),
+    new THREE.MeshBasicMaterial({ color: 0xffd780, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  cr3.rotation.z = Math.PI * 0.5;
+  cr3.rotation.x = 0.6;
+  coreRings.add(cr1, cr2, cr3);
+  coreGroup.add(coreRings);
+
+  // Яркое свечение ядра (спрайты)
+  var coreSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: softTex, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  coreSprite.scale.set(CORE_R * 3.2, CORE_R * 3.2, 1);
+  coreGroup.add(coreSprite);
+
+  var coreHotSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  coreHotSprite.scale.set(CORE_R * 1.7, CORE_R * 1.7, 1);
+  coreGroup.add(coreHotSprite);
+
+  // =========================================================
+  // 3. ВНЕШНЯЯ СФЕРА (оболочка, сетка, точки, дуги)
+  // =========================================================
+  var fresnelMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colGold) },
+      uColor2: { value: new THREE.Color(colOrange) },
+      uOpacity: { value: 0.9 },
+      uPower: { value: 2.3 },
+      uEnergy: { value: 0 }
+    },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vView;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vNormal;
+      varying vec3 vView;
+      uniform vec3 uColor;
+      uniform vec3 uColor2;
+      uniform float uOpacity;
+      uniform float uPower;
+      uniform float uEnergy;
+      void main() {
+        float f = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), uPower);
+        vec3 col = mix(uColor2, uColor, f);
+        col = mix(col, vec3(1.0, 0.96, 0.85), uEnergy * 0.25 * f);
+        gl_FragColor = vec4(col, f * (uOpacity + uEnergy * 0.25));
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  sphereGroup.add(new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), fresnelMat));
+
+  // Сетка сферы (параллели и меридианы)
+  var gridGroup = new THREE.Group();
+  var gridLines = [];
+  function addGridLine(pts, baseOpacity, isMain) {
+    var geo = new THREE.BufferGeometry().setFromPoints(pts);
+    var mat = new THREE.LineBasicMaterial({
+      color: isMain ? 0xffd27a : 0xff8c1a,
+      transparent: true,
+      opacity: baseOpacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    var line = new THREE.Line(geo, mat);
+    gridGroup.add(line);
+    gridLines.push({ mat: mat, base: baseOpacity, phase: Math.random() * 6.28 });
+  }
+  for (var lat = -72; lat <= 72; lat += 18) {
+    var phi = lat * Math.PI / 180;
+    var y = R * Math.sin(phi);
+    var rad = R * Math.cos(phi);
+    var pts = [];
+    for (var i = 0; i <= 72; i++) {
+      var a = (i / 72) * Math.PI * 2;
+      pts.push(new THREE.Vector3(rad * Math.cos(a), y, rad * Math.sin(a)));
+    }
+    addGridLine(pts, (lat === 0 || Math.abs(lat) === 18) ? 0.32 : 0.18, (lat === 0 || Math.abs(lat) === 18));
+  }
+  for (var lon = 0; lon < 180; lon += 20) {
+    var theta = lon * Math.PI / 180;
+    var pts2 = [];
+    for (var j = 0; j <= 60; j++) {
+      var phi2 = -Math.PI / 2 + (j / 60) * Math.PI;
+      pts2.push(new THREE.Vector3(
+        R * Math.cos(phi2) * Math.cos(theta),
+        R * Math.sin(phi2),
+        R * Math.cos(phi2) * Math.sin(theta)
+      ));
+    }
+    addGridLine(pts2, 0.16, false);
+  }
+  sphereGroup.add(gridGroup);
+
+  // =========================================================
+  // 4. ШЕЙДЕР ДЛЯ ВСЕХ ТОЧЕК-НЕЙРОНОВ (волна активации)
+  // =========================================================
+  var pointUniforms = {
+    uTime: { value: 0 },
+    uEnergy: { value: 0 },
+    uViewportHeight: { value: window.innerHeight * pixelRatio }
+  };
+
+  function makeNeuralPointsMaterial(size, colIdle, colActive, colHot) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: pointUniforms.uTime,
+        uEnergy: pointUniforms.uEnergy,
+        uViewportHeight: pointUniforms.uViewportHeight,
+        uSize: { value: size },
+        uColorIdle: { value: new THREE.Color(colIdle) },
+        uColorActive: { value: new THREE.Color(colActive) },
+        uColorHot: { value: new THREE.Color(colHot) }
+      },
+      vertexShader: `
+        attribute float aPhase;
+        attribute float aDist;
+        uniform float uTime;
+        uniform float uEnergy;
+        uniform float uViewportHeight;
+        uniform float uSize;
+        varying float vAlpha;
+        varying float vHot;
+        void main() {
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          float wave = 0.5 + 0.5 * sin(aDist * 2.4 - uTime * (3.2 + uEnergy * 6.5) + aPhase * 6.28318);
+          float sparkle = 0.5 + 0.5 * sin(uTime * 2.8 + aPhase * 19.0);
+          float sizeBoost = 1.0 + uEnergy * (1.1 + 1.8 * smoothstep(0.05, 0.95, wave)) + sparkle * 0.2;
+          gl_PointSize = uSize * sizeBoost * projectionMatrix[1][1] * uViewportHeight * 0.5 / -mvPosition.z;
+          vAlpha = clamp(0.32 + uEnergy * (0.48 + 0.52 * wave), 0.0, 1.0);
+          vHot = clamp(uEnergy * (0.45 + 0.55 * wave), 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColorIdle;
+        uniform vec3 uColorActive;
+        uniform vec3 uColorHot;
+        varying float vAlpha;
+        varying float vHot;
+        void main() {
+          vec2 c = gl_PointCoord - vec2(0.5);
+          float d = length(c);
+          if (d > 0.5) discard;
+          float glow = pow(1.0 - d * 2.0, 2.2);
+          vec3 col = mix(uColorIdle, uColorActive, vHot);
+          col = mix(col, uColorHot, pow(vHot, 2.2) * 0.85);
+          gl_FragColor = vec4(col, glow * vAlpha);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+  }
+
+  // Шейдер для синапсов-линий (все связи вспыхивают волнами)
+  var lineUniforms = {
+    uTime: { value: 0 },
+    uEnergy: { value: 0 }
+  };
+  function makeSynapseLinesMaterial(baseOpacity) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: lineUniforms.uTime,
+        uEnergy: lineUniforms.uEnergy,
+        uColorLine: { value: new THREE.Color(0xff7a00) },
+        uColorHot: { value: new THREE.Color(0xfff0c2) },
+        uBaseOpacity: { value: baseOpacity }
+      },
+      vertexShader: `
+        attribute float aPhase;
+        attribute float aDist;
+        uniform float uTime;
+        uniform float uEnergy;
+        varying float vAlpha;
+        varying float vHot;
+        void main() {
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          float wave = 0.5 + 0.5 * sin(aDist * 2.6 - uTime * (3.8 + uEnergy * 7.0) + aPhase * 6.28318);
+          vAlpha = clamp(0.12 + uEnergy * (0.45 + 0.55 * wave), 0.0, 1.0);
+          vHot = clamp(uEnergy * (0.35 + 0.65 * wave), 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColorLine;
+        uniform vec3 uColorHot;
+        uniform float uBaseOpacity;
+        varying float vAlpha;
+        varying float vHot;
+        void main() {
+          vec3 col = mix(uColorLine, uColorHot, vHot);
+          gl_FragColor = vec4(col, vAlpha * uBaseOpacity);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+  }
+
+  // Точки на поверхности сферы (они тоже активируются)
+  var surfCount = 900;
+  var surfPos = new Float32Array(surfCount * 3);
+  var surfPhase = new Float32Array(surfCount);
+  var surfDist = new Float32Array(surfCount);
+  for (var k = 0; k < surfCount; k++) {
+    var tt = (k + 0.5) / surfCount;
+    var yy = 1 - 2 * tt;
+    var rr = Math.sqrt(Math.max(0, 1 - yy * yy));
+    var th = k * 2.399963229728653;
+    surfPos[k * 3] = R * 0.996 * Math.cos(th) * rr;
+    surfPos[k * 3 + 1] = R * 0.996 * yy;
+    surfPos[k * 3 + 2] = R * 0.996 * Math.sin(th) * rr;
+    surfPhase[k] = Math.random();
+    surfDist[k] = R;
+  }
+  var surfGeo = new THREE.BufferGeometry();
+  surfGeo.setAttribute('position', new THREE.BufferAttribute(surfPos, 3));
+  surfGeo.setAttribute('aPhase', new THREE.BufferAttribute(surfPhase, 1));
+  surfGeo.setAttribute('aDist', new THREE.BufferAttribute(surfDist, 1));
+  var surfPointsMat = makeNeuralPointsMaterial(0.065, 0xffb347, 0xffe49e, 0xffffff);
+  var surfPoints = new THREE.Points(surfGeo, surfPointsMat);
+  sphereGroup.add(surfPoints);
+
+  // =========================================================
+  // 5. ЛУЧИ-ИМПУЛЬСЫ ОТ ЯДРА К ОБОЛОЧКЕ И НАРУЖУ
+  // =========================================================
+  var rayCount = 90;
+  var rayPos = [];
+  var rayPhase = [];
+  var rayDist = [];
+  for (var rc = 0; rc < rayCount; rc++) {
+    var thR = Math.random() * Math.PI * 2;
+    var phR = Math.acos(2 * Math.random() - 1);
+    var dxR = Math.sin(phR) * Math.cos(thR);
+    var dyR = Math.sin(phR) * Math.sin(thR);
+    var dzR = Math.cos(phR);
+    var rStart = CORE_R * 1.02;
+    var rEnd = R * (0.98 + Math.random() * 0.18);
+    rayPos.push(dxR * rStart, dyR * rStart, dzR * rStart);
+    rayPos.push(dxR * rEnd, dyR * rEnd, dzR * rEnd);
+    var p1 = Math.random();
+    rayPhase.push(p1, p1);
+    rayDist.push(rStart, rEnd);
+  }
+  var rayGeo = new THREE.BufferGeometry();
+  rayGeo.setAttribute('position', new THREE.Float32BufferAttribute(rayPos, 3));
+  rayGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(rayPhase, 1));
+  rayGeo.setAttribute('aDist', new THREE.Float32BufferAttribute(rayDist, 1));
+  var rayMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uEnergy: { value: 0 }
+    },
+    vertexShader: `
+      attribute float aPhase;
+      attribute float aDist;
+      uniform float uTime;
+      uniform float uEnergy;
+      varying float vAlpha;
+      void main() {
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        float pulse = pow(0.5 + 0.5 * sin(aDist * 4.5 - uTime * (6.0 + uEnergy * 10.0) + aPhase * 6.28318), 3.0);
+        vAlpha = clamp(pulse * uEnergy * 1.15, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying float vAlpha;
+      void main() {
+        if (vAlpha < 0.03) discard;
+        gl_FragColor = vec4(1.0, 0.82, 0.42, vAlpha);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  var rayLines = new THREE.LineSegments(rayGeo, rayMat);
+  sphereGroup.add(rayLines);
+
+  // Сканирующие дуги по поверхности
+  var scanGroup = new THREE.Group();
+  var scanArc1 = new THREE.Mesh(
+    new THREE.TorusGeometry(R * 0.992, 0.012, 8, 100, Math.PI * 0.55),
+    new THREE.MeshBasicMaterial({ color: 0xffe5ad, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  scanArc1.rotation.x = Math.PI / 2;
+  var scanArc2 = new THREE.Mesh(
+    new THREE.TorusGeometry(R * 0.995, 0.008, 8, 100, Math.PI * 0.35),
+    new THREE.MeshBasicMaterial({ color: 0xff9c26, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  scanArc2.rotation.x = Math.PI * 0.42;
+  scanArc2.rotation.z = 1.2;
+  scanGroup.add(scanArc1, scanArc2);
+  sphereGroup.add(scanGroup);
+
+  // =========================================================
+  // 6. НЕЙРОННЫЕ КЛАСТЕРЫ И ОБЛАКА ВОКРУГ ШАРА
+  // =========================================================
+  function createNeuralCluster(nodeCount, minR, maxR, maxDist, nodeSize, lineBaseOpacity) {
+    var pos = [];
+    var phase = [];
+    var dist = [];
+    var vecs = [];
+    for (var i = 0; i < nodeCount; i++) {
+      var r = minR + Math.pow(Math.random(), 0.75) * (maxR - minR);
+      var theta = Math.random() * Math.PI * 2;
+      var phi = Math.acos(2 * Math.random() - 1);
+      var x = r * Math.sin(phi) * Math.cos(theta);
+      var y = r * Math.sin(phi) * Math.sin(theta);
+      var z = r * Math.cos(phi);
+      pos.push(x, y, z);
+      phase.push(Math.random());
+      dist.push(r);
+      vecs.push(new THREE.Vector3(x, y, z));
+    }
+
+    var pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    pGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(phase, 1));
+    pGeo.setAttribute('aDist', new THREE.Float32BufferAttribute(dist, 1));
+
+    var pMat = makeNeuralPointsMaterial(nodeSize, 0xffc466, 0xffe7ad, 0xffffff);
+    var points = new THREE.Points(pGeo, pMat);
+
+    // Синапсы (связи между нейронами)
+    var linePos = [];
+    var linePhase = [];
+    var lineDist = [];
+    for (var a = 0; a < vecs.length; a++) {
+      var links = 0;
+      for (var b = a + 1; b < vecs.length; b++) {
+        if (links >= 3) break;
+        if (vecs[a].distanceTo(vecs[b]) < maxDist && Math.random() < 0.75) {
+          var ph = Math.random();
+          linePos.push(vecs[a].x, vecs[a].y, vecs[a].z);
+          linePos.push(vecs[b].x, vecs[b].y, vecs[b].z);
+          linePhase.push(ph, ph);
+          lineDist.push(vecs[a].length(), vecs[b].length());
+          links++;
+        }
+      }
+    }
+    var lGeo = new THREE.BufferGeometry();
+    lGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
+    lGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(linePhase, 1));
+    lGeo.setAttribute('aDist', new THREE.Float32BufferAttribute(lineDist, 1));
+    var lMat = makeSynapseLinesMaterial(lineBaseOpacity);
+    var lines = new THREE.LineSegments(lGeo, lMat);
+
+    var g = new THREE.Group();
+    g.add(lines);
+    g.add(points);
+    return g;
+  }
+
+  // 3 плотных кластера нейронов вокруг сферы
+  var clusterA = createNeuralCluster(280, 2.55, 3.85, 1.15, 0.105, 0.42);
+  var clusterB = createNeuralCluster(200, 3.55, 5.1, 1.38, 0.095, 0.34);
+  var clusterC = createNeuralCluster(120, 2.42, 2.95, 0.82, 0.12, 0.50);
+  worldGroup.add(clusterA, clusterB, clusterC);
+
+  // Свободные облака нейронов/пыль (тоже активируются через шейдер)
+  function createCloud(count, minR, maxR, size) {
+    var arr = new Float32Array(count * 3);
+    var ph = new Float32Array(count);
+    var ds = new Float32Array(count);
+    for (var i = 0; i < count; i++) {
+      var r = minR + Math.pow(Math.random(), 0.6) * (maxR - minR);
+      var th = Math.random() * Math.PI * 2;
+      var p = Math.acos(2 * Math.random() - 1);
+      arr[i * 3] = r * Math.sin(p) * Math.cos(th);
+      arr[i * 3 + 1] = r * Math.sin(p) * Math.sin(th);
+      arr[i * 3 + 2] = r * Math.cos(p);
+      ph[i] = Math.random();
+      ds[i] = r;
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    geo.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1));
+    geo.setAttribute('aDist', new THREE.BufferAttribute(ds, 1));
+    var mat = makeNeuralPointsMaterial(size, 0xffa83d, 0xffe09a, 0xffffff);
+    return new THREE.Points(geo, mat);
+  }
+
+  var outerA = createCloud(1100, 2.5, 5.8, 0.072);
+  var outerB = createCloud(800, 2.8, 6.4, 0.060);
+  var dust = createCloud(550, 2.5, 6.8, 0.042);
+  worldGroup.add(outerA, outerB, dust);
+
+  // =========================================================
+  // 7. КАМЕРА И АДАПТАЦИЯ ПОД ЭКРАН
+  // =========================================================
+  function fitCamera() {
+    var w = window.innerWidth;
+    var h = window.innerHeight;
+    var aspect = w / h;
+    camera.aspect = aspect;
+    var vFov = camera.fov * Math.PI / 180;
+    var tanV = Math.tan(vFov / 2);
+    var tanH = tanV * aspect;
+    var distV = (R * 1.06) / (0.56 * tanV);
+    var distH = (R * 1.06) / (0.76 * tanH);
+    camera.position.set(0, 0, Math.max(distV, distH, 6.2));
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+    pointUniforms.uViewportHeight.value = h * pixelRatio;
+  }
+  fitCamera();
+  window.addEventListener('resize', fitCamera);
+
+  // =========================================================
+  // 8. СЕНСОРНОЕ УПРАВЛЕНИЕ (свайп + инерция + щипок)
+  // =========================================================
+  var targetX = 0.14, targetY = 0;
+  var rotX = 0.14, rotY = 0;
+  var velX = 0, velY = 0;
+  var dragging = false;
+  var lastX = 0, lastY = 0;
+  var pinchStartDist = 0, pinchStartScale = 1;
+  var scaleTarget = 1, scaleCur = 1;
+  var lastInteract = 0;
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function isUiTarget(t) {
+    if (!t || !t.closest) return false;
+    return !!t.closest('input, textarea, button, .modal, .modal-card, .input-wrap');
+  }
+
+  window.addEventListener('touchstart', function(e){
+    if (isUiTarget(e.target)) return;
+    lastInteract = Date.now();
+    if (e.touches.length === 1) {
+      dragging = true;
+      lastX = e.touches[0].clientX;
+      lastY = e.touches[0].clientY;
+      velX = 0; velY = 0;
+    } else if (e.touches.length === 2) {
+      dragging = false;
+      var dx = e.touches[0].clientX - e.touches[1].clientX;
+      var dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartDist = Math.hypot(dx, dy) || 1;
+      pinchStartScale = scaleTarget;
+    }
+  }, { passive: true });
+
+  window.addEventListener('touchmove', function(e){
+    if (isUiTarget(e.target)) return;
+    lastInteract = Date.now();
+    if (e.touches.length === 1 && dragging) {
+      var x = e.touches[0].clientX;
+      var y = e.touches[0].clientY;
+      var dx = x - lastX;
+      var dy = y - lastY;
+      lastX = x; lastY = y;
+      targetY += dx * 0.009;
+      targetX = clamp(targetX + dy * 0.009, -1.35, 1.35);
+      velY = dx * 0.0045;
+      velX = dy * 0.0045;
+    } else if (e.touches.length === 2) {
+      var dx2 = e.touches[0].clientX - e.touches[1].clientX;
+      var dy2 = e.touches[0].clientY - e.touches[1].clientY;
+      var dist = Math.hypot(dx2, dy2) || 1;
+      scaleTarget = clamp(pinchStartScale * (dist / pinchStartDist), 0.72, 1.32);
+    }
+  }, { passive: true });
+
+  window.addEventListener('touchend', function(e){
+    if (e.touches.length === 0) {
+      dragging = false;
+    } else if (e.touches.length === 1) {
+      dragging = true;
+      lastX = e.touches[0].clientX;
+      lastY = e.touches[0].clientY;
+    }
+  }, { passive: true });
+  window.addEventListener('touchcancel', function(){ dragging = false; }, { passive: true });
+
+  // Мышь на ПК
+  var mouseDown = false;
+  window.addEventListener('pointerdown', function(e){
+    if (e.pointerType !== 'mouse' || isUiTarget(e.target)) return;
+    mouseDown = true; dragging = true;
+    lastX = e.clientX; lastY = e.clientY;
+    lastInteract = Date.now();
+  });
+  window.addEventListener('pointermove', function(e){
+    if (!mouseDown || e.pointerType !== 'mouse') return;
+    var dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    targetY += dx * 0.009;
+    targetX = clamp(targetX + dy * 0.009, -1.35, 1.35);
+    velY = dx * 0.0045; velX = dy * 0.0045;
+    lastInteract = Date.now();
+  });
+  window.addEventListener('pointerup', function(){ mouseDown = false; dragging = false; });
+
+  // =========================================================
+  // 9. ОТСЛЕЖИВАНИЕ АКТИВНОСТИ (слушает / думает / говорит / отправка)
+  // =========================================================
+  var manualActiveUntil = 0;
+  function pulseInteraction(ms) {
+    manualActiveUntil = Math.max(manualActiveUntil, Date.now() + (ms || 2600));
+  }
+
+  var orbEl = document.getElementById('orb');
+  if (orbEl && window.MutationObserver) {
+    new MutationObserver(function(){ pulseInteraction(2200); })
+      .observe(orbEl, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  var sendBtnEl = document.getElementById('sendBtn');
+  if (sendBtnEl) sendBtnEl.addEventListener('click', function(){ pulseInteraction(4000); });
+  var micBtnEl = document.getElementById('micBtn');
+  if (micBtnEl) micBtnEl.addEventListener('click', function(){ pulseInteraction(3500); });
+  var inputEl = document.getElementById('input');
+  if (inputEl) {
+    inputEl.addEventListener('keydown', function(e){ if (e.key === 'Enter') pulseInteraction(4000); });
+  }
+  // Любой ответ сервера (fetch) тоже даёт всплеск энергии
+  var _origFetch = window.fetch;
+  if (_origFetch) {
+    window.fetch = function(){
+      pulseInteraction(3500);
+      return _origFetch.apply(this, arguments);
+    };
+  }
+
+  // =========================================================
+  // 10. ЦИКЛ АНИМАЦИИ
+  // =========================================================
+  var t = 0;
+  var energy = 0.12; // плавно сглаженная энергия
+
+  function animate() {
+    setTimeout(animate, 16);
+    t += 0.016;
+
+    var orbNow = document.getElementById('orb');
+    var cls = orbNow ? orbNow.className : '';
+    var listening = cls.indexOf('listening') !== -1;
+    var thinking = cls.indexOf('thinking') !== -1;
+    var speaking = cls.indexOf('speaking') !== -1;
+    var manual = Date.now() < manualActiveUntil;
+
+    var targetEnergy = 0.12;
+    var speed = 1.0;
+    if (listening) { targetEnergy = 1.0; speed = 2.3; }
+    if (thinking)  { targetEnergy = 1.25; speed = 3.2; }
+    if (speaking)  { targetEnergy = 1.15; speed = 2.7; }
+    if (manual && !listening && !thinking && !speaking) { targetEnergy = 0.95; speed = 2.4; }
+
+    // Речевая пульсация при speaking/listening/manual
+    var speechEnv = 0;
+    if (speaking || manual) {
+      speechEnv = 0.5 + 0.5 * Math.sin(t * 14.0) * Math.sin(t * 5.3);
+      targetEnergy += speechEnv * 0.25;
+    }
+    targetEnergy = clamp(targetEnergy, 0.08, 1.5);
+    energy += (targetEnergy - energy) * 0.085;
+
+    // Обновляем шейдеры
+    coreUniforms.uTime.value = t;
+    coreUniforms.uEnergy.value = energy;
+    pointUniforms.uTime.value = t;
+    pointUniforms.uEnergy.value = energy;
+    lineUniforms.uTime.value = t;
+    lineUniforms.uEnergy.value = energy;
+    rayMat.uniforms.uTime.value = t;
+    rayMat.uniforms.uEnergy.value = energy;
+    fresnelMat.uniforms.uEnergy.value = energy;
+
+    // Вращение от пальца + инерция
+    if (!dragging) {
+      targetY += velY;
+      targetX = clamp(targetX + velX, -1.35, 1.35);
+      velX *= 0.94; velY *= 0.94;
+      if (Date.now() - lastInteract > 1600) {
+        targetY += (0.0012 + energy * 0.0015) * speed;
+        targetX += (0.12 - targetX) * 0.004;
+      }
+    }
+    rotY += (targetY - rotY) * 0.095;
+    rotX += (targetX - rotX) * 0.095;
+    worldGroup.rotation.y = rotY;
+    worldGroup.rotation.x = rotX;
+
+    scaleCur += (scaleTarget - scaleCur) * 0.10;
+    worldGroup.scale.setScalar(scaleCur);
+
+    // Вращение элементов сферы (ускоряется при энергии)
+    sphereGroup.rotation.y += (0.0018 + energy * 0.0045) * speed;
+    sphereGroup.rotation.x = Math.sin(t * 0.25) * 0.08;
+    gridGroup.rotation.y -= (0.0014 + energy * 0.0030) * speed;
+    surfPoints.rotation.y += (0.0008 + energy * 0.0020) * speed;
+
+    // Ядро: масштаб увеличивается от энергии и пульса
+    var corePulse = 1 + energy * 0.16 + speechEnv * 0.07 + Math.sin(t * (2.2 + energy * 4.5)) * (0.025 + energy * 0.03);
+    coreGroup.scale.setScalar(corePulse);
+    coreGroup.rotation.y += (0.004 + energy * 0.012) * speed;
+    coreCage.rotation.x += (0.005 + energy * 0.015) * speed;
+    coreCage.rotation.y -= (0.007 + energy * 0.018) * speed;
+    coreCage2.rotation.x -= (0.008 + energy * 0.020) * speed;
+    coreCage2.rotation.z += (0.006 + energy * 0.016) * speed;
+    coreRings.rotation.x += (0.010 + energy * 0.035) * speed;
+    coreRings.rotation.y += (0.014 + energy * 0.042) * speed;
+
+    coreSprite.material.opacity = 0.68 + energy * 0.32 + Math.sin(t * 3.0) * 0.08;
+    var sScale = CORE_R * (3.0 + energy * 1.2 + speechEnv * 0.5);
+    coreSprite.scale.set(sScale, sScale, 1);
+
+    coreHotSprite.material.opacity = 0.65 + energy * 0.35 + Math.sin(t * 5.0) * 0.1;
+    var hsScale = CORE_R * (1.55 + energy * 0.55 + speechEnv * 0.25);
+    coreHotSprite.scale.set(hsScale, hsScale, 1);
+
+    coreCageMat.opacity = 0.35 + energy * 0.55;
+    coreCage2Mat.opacity = 0.25 + energy * 0.50;
+
+    // Сетка сферы: бегущие волны по линиям
+    for (var gi = 0; gi < gridLines.length; gi++) {
+      var glItem = gridLines[gi];
+      var w = 0.5 + 0.5 * Math.sin(t * (3.0 + energy * 5.0) - gi * 0.55);
+      glItem.mat.opacity = clamp(glItem.base * (0.85 + energy * 2.2 + w * energy * 1.4), 0.0, 1.0);
+    }
+
+    // Сканирующие дуги
+    scanGroup.rotation.y += (0.010 + energy * 0.045) * speed;
+    scanGroup.rotation.z = Math.sin(t * (0.7 + energy * 1.8)) * 0.35;
+    scanArc1.material.opacity = 0.55 + energy * 0.45;
+    scanArc2.material.opacity = 0.40 + energy * 0.50;
+
+    // Вращение нейронных кластеров и облаков
+    clusterA.rotation.y += (0.0035 + energy * 0.014) * speed;
+    clusterA.rotation.z += (0.0014 + energy * 0.005) * speed;
+    clusterB.rotation.y -= (0.0028 + energy * 0.012) * speed;
+    clusterB.rotation.x += (0.0018 + energy * 0.007) * speed;
+    clusterC.rotation.y += (0.0060 + energy * 0.022) * speed;
+    clusterC.rotation.x -= (0.0030 + energy * 0.012) * speed;
+
+    outerA.rotation.y += (0.0020 + energy * 0.010) * speed;
+    outerA.rotation.x += (0.0008 + energy * 0.004) * speed;
+    outerB.rotation.y -= (0.0016 + energy * 0.009) * speed;
+    outerB.rotation.z += (0.0010 + energy * 0.005) * speed;
+    dust.rotation.y += (0.0012 + energy * 0.008) * speed;
+
+    // Лёгкое дыхание всей сферы
+    var sphereScale = 1 + Math.sin(t * (2.0 + energy * 3.5)) * (0.008 + energy * 0.022);
+    sphereGroup.scale.set(sphereScale, sphereScale, sphereScale);
+
+    renderer.render(scene, camera);
+  }
+  animate();
+})();
+</script>
 </body>
 </html>
