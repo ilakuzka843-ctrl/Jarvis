@@ -1563,5 +1563,297 @@ document.addEventListener("error", function(e){
   if (chatEl) obs.observe(chatEl, { childList: true, subtree: true });
 })();
 </script>
+<style>
+/* === ФИКС ГРАНИЦ И АДАПТАЦИИ === */
+html, body {
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+#jarvis-canvas {
+  width: 100vw;
+  height: 100vh;
+  max-width: 100vw;
+}
+.header {
+  top: calc(env(safe-area-inset-top, 0px) + 10px) !important;
+  right: 12px !important;
+}
+.settings-btn {
+  width: 38px !important;
+  height: 38px !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+/* Чат: не налезает на 3D-надпись и не вылезает за края */
+.chat {
+  width: 100% !important;
+  max-width: 100vw !important;
+  box-sizing: border-box !important;
+  padding: calc(env(safe-area-inset-top, 0px) + 112px) 12px 132px 12px !important;
+  overflow-x: hidden !important;
+}
+.msg {
+  max-width: 84% !important;
+  box-sizing: border-box !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+.msg.jarvis:first-child {
+  opacity: 0.78;
+  font-size: 13px;
+  padding: 7px 12px;
+}
+
+/* Панель ввода: ровно по ширине экрана, ничего не обрезается */
+.input-wrap {
+  width: 100% !important;
+  max-width: 100vw !important;
+  box-sizing: border-box !important;
+  padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px)) 10px !important;
+  gap: 7px !important;
+  display: flex !important;
+  align-items: center !important;
+  overflow: hidden !important;
+}
+.btn {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  flex: 0 0 40px !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  position: relative !important;
+}
+.btn svg {
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* Обёртка поля ввода + анимация голоса */
+.input-field {
+  position: relative;
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  display: flex;
+  align-items: center;
+}
+.input {
+  width: 100% !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  box-sizing: border-box !important;
+  padding: 11px 14px !important;
+  font-size: 15px !important;
+}
+
+/* Голосовая волна внутри поля ввода */
+.voice-wave {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.input-wrap.voice-active .voice-wave {
+  opacity: 1;
+}
+.input-wrap.voice-active .input {
+  color: transparent !important;
+  caret-color: transparent !important;
+}
+.input-wrap.voice-active .input::placeholder {
+  color: transparent !important;
+}
+.voice-wave span {
+  width: 3.5px;
+  height: 6px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #ffe6b0, #ff7b00);
+  box-shadow: 0 0 8px rgba(255, 145, 30, 0.85);
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+/* Пульсация кнопки микрофона при записи */
+.btn.listening::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 190, 90, 0.75);
+  animation: micPulseRing 1.1s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes micPulseRing {
+  0% { transform: scale(0.85); opacity: 0.9; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+
+/* Скрываем текстовые эмодзи на всякий случай */
+#micBtn, #imgBtn, #sendBtn, #settingsBtn {
+  font-size: 0 !important;
+  line-height: 0 !important;
+  text-indent: -9999px;
+}
+</style>
+
+<script>
+(function(){
+  // 1. Заменяем эмодзи на чистые SVG-иконки
+  const svgMic = `
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"></path>
+      <path d="M12 18v3"></path>
+      <path d="M8.5 21h7"></path>
+    </svg>`;
+
+  const svgCamera = `
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1.1-1.6h6.4L16.3 6h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"></path>
+      <circle cx="12" cy="12.5" r="3.2"></circle>
+    </svg>`;
+
+  const svgSend = `
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 19V5"></path>
+      <path d="M6.5 10.5L12 5l5.5 5.5"></path>
+    </svg>`;
+
+  const svgGear = `
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="3.1"></circle>
+      <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1.02-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.56 1.02H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"></path>
+    </svg>`;
+
+  function setBtnIcon(id, svg){
+    const el = document.getElementById(id);
+    if(!el) return;
+    el.innerHTML = svg;
+    el.style.fontSize = "0";
+  }
+  setBtnIcon("micBtn", svgMic);
+  setBtnIcon("imgBtn", svgCamera);
+  setBtnIcon("sendBtn", svgSend);
+  setBtnIcon("settingsBtn", svgGear);
+
+  // Скрываем возможную кнопку крестика-эмодзи и заменяем на символ × без эмодзи
+  const cancelBtn = document.getElementById("imgCancelBtn");
+  if(cancelBtn){
+    cancelBtn.textContent = "×";
+    cancelBtn.style.fontSize = "20px";
+  }
+
+  // 2. Оборачиваем input в .input-field и добавляем голосовую волну
+  const inputWrap = document.querySelector(".input-wrap");
+  const input = document.getElementById("input");
+  let waveEl = null;
+  const bars = [];
+
+  if(inputWrap && input && !input.parentElement.classList.contains("input-field")){
+    const field = document.createElement("div");
+    field.className = "input-field";
+    input.parentNode.insertBefore(field, input);
+    field.appendChild(input);
+
+    waveEl = document.createElement("div");
+    waveEl.className = "voice-wave";
+    for(let i = 0; i < 7; i++){
+      const b = document.createElement("span");
+      waveEl.appendChild(b);
+      bars.push(b);
+    }
+    field.appendChild(waveEl);
+  }
+
+  // 3. Анимация голосового ввода
+  let listeningActive = false;
+  let soundBoost = 0;
+  let rafId = null;
+  let phase = 0;
+
+  function startWave(){
+    if(listeningActive) return;
+    listeningActive = true;
+    if(inputWrap) inputWrap.classList.add("voice-active");
+    if(typeof setStatus === "function") setStatus("Слушаю...");
+
+    function tick(){
+      if(!listeningActive) return;
+      phase += 0.16;
+      soundBoost *= 0.92;
+
+      const count = bars.length;
+      for(let i = 0; i < count; i++){
+        const centerBias = 1 - Math.abs((i - (count - 1) / 2) / ((count + 1) / 2));
+        const wave1 = Math.sin(phase * 1.7 + i * 0.85);
+        const wave2 = Math.cos(phase * 2.6 - i * 1.15);
+        const organic = 0.45 + 0.30 * wave1 + 0.20 * wave2;
+        const env = Math.max(0.22, Math.min(1.0, organic * (0.65 + centerBias * 0.45) + soundBoost * 0.55));
+        const h = 5 + env * 15;
+        bars[i].style.height = h.toFixed(1) + "px";
+        bars[i].style.opacity = (0.55 + env * 0.45).toFixed(2);
+      }
+      rafId = requestAnimationFrame(tick);
+    }
+    tick();
+  }
+
+  function stopWave(){
+    listeningActive = false;
+    soundBoost = 0;
+    if(inputWrap) inputWrap.classList.remove("voice-active");
+    if(rafId){ cancelAnimationFrame(rafId); rafId = null; }
+    bars.forEach(b => { b.style.height = "6px"; b.style.opacity = "0.5"; });
+  }
+
+  // Отслеживаем класс listening у кнопки микрофона
+  const micBtn = document.getElementById("micBtn");
+  if(micBtn){
+    const micObs = new MutationObserver(function(){
+      if(micBtn.classList.contains("listening")) startWave();
+      else stopWave();
+    });
+    micObs.observe(micBtn, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  // Подхватываем события распознавания речи (реальная громкость голоса)
+  if(typeof recognition !== "undefined" && recognition){
+    const prevStart = recognition.onstart;
+    recognition.onstart = function(e){
+      if(typeof prevStart === "function") prevStart.call(this, e);
+      startWave();
+    };
+    const prevEnd = recognition.onend;
+    recognition.onend = function(e){
+      if(typeof prevEnd === "function") prevEnd.call(this, e);
+      stopWave();
+    };
+    recognition.onsoundstart = function(){ soundBoost = 0.45; };
+    recognition.onspeechstart = function(){ soundBoost = 1.0; };
+    recognition.onspeechend = function(){ soundBoost = 0.3; };
+  }
+})();
+</script>
 </body>
 </html>
