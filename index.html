@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="JARVIS">
+<meta name="theme-color" content="#0a0e14">
+<title>JARVIS</title>
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect fill='%230a0e14' width='100' height='100' rx='22'/%3E%3Ccircle cx='50' cy='50' r='28' fill='none' stroke='%232a8dff' stroke-width='4'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%232a8dff' opacity='0.8'/%3E%3C/svg%3E">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden}
+body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:radial-gradient(ellipse at top,#121a28 0%,#0a0e14 60%);color:#e8ecf1;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.header{display:flex;align-items:center;justify-content:center;position:relative;padding:10px 0 4px;font-size:13px;letter-spacing:3px;color:#4a6b8a;font-weight:500}
+.settings-btn{position:absolute;right:12px;top:6px;background:none;border:none;color:#4a6b8a;font-size:20px;padding:4px 8px}
+.orb-wrap{display:flex;justify-content:center;align-items:center;padding:8px 0}
+.orb{width:120px;height:120px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#6fc3ff 0%,#2a8dff 25%,#1a5fb4 55%,#0d2b4d 85%,#0a1a2e 100%);position:relative;transition:background .4s;box-shadow:0 0 40px rgba(64,160,255,.3);animation:pulse 2.5s ease-in-out infinite}
+.orb::before,.orb::after{content:'';position:absolute;border-radius:50%;border:2px solid rgba(64,160,255,.4);pointer-events:none}
+.orb::before{inset:-12px;animation:ring 2.5s ease-in-out infinite}
+.orb::after{inset:-24px;animation:ring 2.5s ease-in-out infinite .4s;opacity:.5}
+.orb.listening{animation:pulse-listen .8s ease-in-out infinite;box-shadow:0 0 60px rgba(64,255,160,.5);background:radial-gradient(circle at 35% 35%,#7fffcf 0%,#2aff9d 25%,#1a9b5f 55%,#0d3b24 85%,#0a1a10 100%)}
+.orb.thinking{animation:pulse-think 1.2s ease-in-out infinite;box-shadow:0 0 60px rgba(255,180,64,.5);background:radial-gradient(circle at 35% 35%,#ffd47f 0%,#ffa826 25%,#b46e1a 55%,#3d2a0d 85%,#1a100a 100%)}
+.orb.speaking{animation:pulse-speak .5s ease-in-out infinite;box-shadow:0 0 60px rgba(64,160,255,.7)}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@keyframes pulse-listen{0%,100%{transform:scale(1.04)}50%{transform:scale(1.1)}}
+@keyframes pulse-think{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.04) rotate(180deg)}}
+@keyframes pulse-speak{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+@keyframes ring{0%,100%{transform:scale(1);opacity:.4}50%{transform:scale(1.15);opacity:.1}}
+.chat{flex:1;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px;scrollbar-width:none}
+.chat::-webkit-scrollbar{display:none}
+.msg{max-width:85%;padding:10px 14px;border-radius:18px;font-size:15px;line-height:1.4;word-wrap:break-word;animation:fadeIn .3s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.msg.user{align-self:flex-end;background:linear-gradient(135deg,#2a8dff,#1a5fb4);color:#fff;border-bottom-right-radius:6px}
+.msg.jarvis{align-self:flex-start;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);border-bottom-left-radius:6px}
+.input-wrap{padding:8px 12px 12px;display:flex;gap:8px;align-items:center;background:rgba(10,14,20,.85);backdrop-filter:blur(20px);border-top:1px solid rgba(255,255,255,.06)}
+.input{flex:1;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:22px;padding:12px 16px;color:#e8ecf1;font-size:16px;outline:none}
+.input:focus{border-color:#2a8dff}
+.input::placeholder{color:#5a6b7a}
+.btn{width:44px;height:44px;border-radius:50%;border:none;background:rgba(255,255,255,.08);color:#e8ecf1;font-size:20px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.btn:active{transform:scale(.92)}
+.btn.primary{background:linear-gradient(135deg,#2a8dff,#1a5fb4)}
+.btn.listening{background:linear-gradient(135deg,#2aff9d,#1a9b5f)}
+.btn:disabled{opacity:.4}
+.status{text-align:center;font-size:12px;color:#5a6b7a;padding:4px 0;min-height:20px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:100;padding:20px}
+.modal.hidden{display:none}
+.modal-card{background:#121a28;border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:20px;width:100%;max-width:400px}
+.modal-card h3{margin-bottom:12px;font-size:16px}
+.modal-card label{display:block;font-size:12px;color:#7a8b9a;margin:12px 0 6px}
+.modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.btn-text{padding:10px 16px;border-radius:10px;border:none;background:rgba(255,255,255,.08);color:#e8ecf1;font-size:14px}
+.btn-text.primary{background:linear-gradient(135deg,#2a8dff,#1a5fb4)}
+</style>
+</head>
+<body>
+<div class="header">
+  <span>J.A.R.V.I.S.</span>
+  <button class="settings-btn" id="settingsBtn">⚙</button>
+</div>
+
+<div class="orb-wrap"><div class="orb" id="orb"></div></div>
+
+<div class="chat" id="chat">
+  <div class="msg jarvis">Слушаю, сэр.</div>
+</div>
+
+<div class="status" id="status"></div>
+
+<div class="input-wrap">
+  <button class="btn" id="micBtn">🎤</button>
+  <input class="input" id="input" placeholder="Спросите..." autocomplete="off">
+  <button class="btn primary" id="sendBtn">↑</button>
+</div>
+
+<div class="modal hidden" id="modal">
+  <div class="modal-card">
+    <h3>Настройки</h3>
+    <label>URL вашего Worker (Cloudflare)</label>
+    <input class="input" id="workerInput" placeholder="https://jarvis-groq.xxx.workers.dev">
+    <div class="modal-actions">
+      <button class="btn-text" id="cancelBtn">Отмена</button>
+      <button class="btn-text primary" id="saveBtn">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const WORKER_URL_KEY="jarvis_worker_url";
+const MEMORY_KEY="jarvis_memory_v1";
+const orb=document.getElementById("orb");
+const chat=document.getElementById("chat");
+const input=document.getElementById("input");
+const sendBtn=document.getElementById("sendBtn");
+const micBtn=document.getElementById("micBtn");
+const status=document.getElementById("status");
+const modal=document.getElementById("modal");
+const workerInput=document.getElementById("workerInput");
+
+function getWorkerUrl(){return localStorage.getItem(WORKER_URL_KEY)||""}
+function addMsg(text,who){const div=document.createElement("div");div.className="msg "+who;div.textContent=text;chat.appendChild(div);chat.scrollTop=chat.scrollHeight;return div}
+function setOrb(state){orb.className="orb"+(state?" "+state:"")}
+function setStatus(t){status.textContent=t||""}
+
+function speak(text){
+  if(!window.speechSynthesis)return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);
+  u.lang="ru-RU";u.rate=1.05;u.pitch=.95;
+  const voices=speechSynthesis.getVoices();
+  const ru=voices.find(v=>v.lang&&v.lang.startsWith("ru"));
+  if(ru)u.voice=ru;
+  u.onstart=()=>setOrb("speaking");
+  u.onend=()=>setOrb("");
+  speechSynthesis.speak(u);
+}
+
+async function send(text){
+  text=(text||"").trim();
+  if(!text)return;
+  const workerUrl=getWorkerUrl();
+  if(!workerUrl){setStatus("Укажите URL Worker в настройках (⚙)");openSettings();return}
+  addMsg(text,"user");
+  input.value="";
+  sendBtn.disabled=true;
+  setOrb("thinking");
+  setStatus("Думаю...");
+  try{
+    const memory=JSON.parse(localStorage.getItem(MEMORY_KEY)||"{}");
+    const res=await fetch(workerUrl,{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({messages:[{role:"user",content:text}],memory:memory})
+    });
+    const data=await res.json();
+    const reply=data.reply||"Не смог ответить, сэр.";
+    addMsg(reply,"jarvis");
+    setStatus("");
+    setOrb("");
+    speak(reply);
+  }catch(e){
+    addMsg("Сбой связи, сэр. "+e.message,"jarvis");
+    setOrb("");
+    setStatus("");
+  }finally{
+    sendBtn.disabled=false;
+  }
+}
+let recognition=null;
+let listening=false;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){
+  recognition=new SR();
+  recognition.lang="ru-RU";
+  recognition.continuous=false;
+  recognition.interimResults=false;
+  recognition.onstart=()=>{listening=true;micBtn.classList.add("listening");setOrb("listening");setStatus("Слушаю...")};
+  recognition.onresult=(e)=>{const text=e.results[0][0].transcript;input.value=text;send(text)};
+  recognition.onerror=(e)=>setStatus("Ошибка: "+e.error);
+  recognition.onend=()=>{listening=false;micBtn.classList.remove("listening");setOrb("");setStatus("")};
+}
+
+micBtn.onclick=()=>{
+  if(!recognition){alert("Голосовой ввод недоступен. Используйте клавиатуру.");return}
+  if(listening){recognition.stop()}
+  else{speechSynthesis.cancel();try{recognition.start()}catch(e){recognition.stop()}}
+};
+
+sendBtn.onclick=()=>send(input.value);
+input.addEventListener("keydown",(e)=>{if(e.key==="Enter")send(input.value)});
+
+function openSettings(){workerInput.value=getWorkerUrl();modal.classList.remove("hidden")}
+document.getElementById("settingsBtn").onclick=openSettings;
+document.getElementById("cancelBtn").onclick=()=>modal.classList.add("hidden");
+document.getElementById("saveBtn").onclick=()=>{
+  const url=workerInput.value.trim();
+  if(url)localStorage.setItem(WORKER_URL_KEY,url);
+  modal.classList.add("hidden");
+  setStatus("URL сохранён");
+  setTimeout(()=>setStatus(""),2000);
+};
+
+if(window.speechSynthesis){
+  speechSynthesis.getVoices();
+  speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices();
+}
+</script>
+</body>
+</html>
