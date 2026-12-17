@@ -220,5 +220,126 @@ if(window.speechSynthesis){
   };
 })();
 </script>
+<style>
+/* === ЦЕНТРАЛЬНЫЙ ПЕРЕЛИВАЮЩИЙСЯ ОРБ-ТОЧКА === */
+.orb-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  padding: 0;
+}
+.chat {
+  position: relative;
+  z-index: 2;
+}
+.header, .status, .input-wrap {
+  position: relative;
+  z-index: 3;
+}
+
+.orb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  position: relative;
+  background: conic-gradient(from 0deg, #00e5ff, #2979ff, #d500f9, #ff4081, #ffab00, #00e5ff);
+  box-shadow: 0 0 12px #00e5ff, 0 0 32px #2979ff, 0 0 65px rgba(213, 0, 249, 0.55);
+  animation: orbHue 4s linear infinite, orbDotPulse 2.6s ease-in-out infinite;
+  filter: saturate(1.5);
+}
+.orb::before, .orb::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  border: none;
+  top: 50%;
+  left: 50%;
+}
+/* Переливающееся внешнее гало */
+.orb::before {
+  width: 90px;
+  height: 90px;
+  background: conic-gradient(from 90deg,
+    rgba(0,229,255,.65),
+    rgba(41,121,255,.55),
+    rgba(213,0,249,.65),
+    rgba(255,64,129,.55),
+    rgba(255,171,0,.55),
+    rgba(0,229,255,.65));
+  filter: blur(24px);
+  opacity: 0.75;
+  animation: orbHaloSpin 6s linear infinite, orbHaloBreath 3s ease-in-out infinite;
+}
+/* Яркое ядро-блик */
+.orb::after {
+  width: 34px;
+  height: 34px;
+  background: radial-gradient(circle,
+    rgba(255,255,255,.95) 0%,
+    rgba(0,229,255,.65) 35%,
+    rgba(41,121,255,.15) 65%,
+    transparent 75%);
+  filter: blur(2px);
+  opacity: 0.9;
+  animation: orbCorePulse 2.2s ease-in-out infinite;
+}
+
+@keyframes orbHue {
+  0%   { filter: hue-rotate(0deg) saturate(1.5); }
+  50%  { filter: hue-rotate(180deg) saturate(1.9); }
+  100% { filter: hue-rotate(360deg) saturate(1.5); }
+}
+@keyframes orbDotPulse {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.25); }
+}
+@keyframes orbHaloSpin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to   { transform: translate(-50%, -50%) rotate(360deg); }
+}
+@keyframes orbHaloBreath {
+  0%, 100% { width: 75px; height: 75px; opacity: 0.55; }
+  50%      { width: 115px; height: 115px; opacity: 0.85; }
+}
+@keyframes orbCorePulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(0.9); opacity: 0.7; }
+  50%      { transform: translate(-50%, -50%) scale(1.3); opacity: 1; }
+}
+
+/* Состояния: слушает / думает / говорит */
+.orb.listening {
+  background: conic-gradient(from 0deg, #00ffaa, #00e5ff, #2979ff, #00ffaa);
+  box-shadow: 0 0 18px #00ffaa, 0 0 45px #00e5ff, 0 0 90px rgba(0,255,170,.6);
+  animation: orbHue 1.4s linear infinite, orbListenPulse 0.7s ease-in-out infinite;
+}
+.orb.thinking {
+  background: conic-gradient(from 0deg, #ffab00, #ff4081, #d500f9, #2979ff, #ffab00);
+  box-shadow: 0 0 18px #ffab00, 0 0 45px #ff4081, 0 0 90px rgba(213,0,249,.6);
+  animation: orbHue 0.8s linear infinite, orbThinkPulse 1s ease-in-out infinite;
+}
+.orb.speaking {
+  background: conic-gradient(from 0deg, #00e5ff, #7c4dff, #ff4081, #ffab00, #00e5ff);
+  box-shadow: 0 0 20px #00e5ff, 0 0 50px #7c4dff, 0 0 100px rgba(255,64,129,.65);
+  animation: orbHue 1.1s linear infinite, orbSpeakPulse 0.45s ease-in-out infinite;
+}
+
+@keyframes orbListenPulse {
+  0%, 100% { transform: scale(1.05); }
+  50%      { transform: scale(1.45); }
+}
+@keyframes orbThinkPulse {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50%      { transform: scale(1.3) rotate(180deg); }
+}
+@keyframes orbSpeakPulse {
+  0%, 100% { transform: scale(1.1); }
+  50%      { transform: scale(1.55); }
+}
+</style>
 </body>
 </html>
