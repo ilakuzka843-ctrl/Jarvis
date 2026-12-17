@@ -341,5 +341,138 @@ if(window.speechSynthesis){
   50%      { transform: scale(1.55); }
 }
 </style>
+<style>
+/* === БОЛЬШОЙ ПОЛЫЙ ОРАНЖЕВЫЙ ОРБ (Avengers / Ultron style) === */
+.orb-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  padding: 0;
+}
+
+.orb {
+  width: min(68vw, 270px);
+  height: min(68vw, 270px);
+  border-radius: 50%;
+  position: relative;
+  background: radial-gradient(circle, transparent 52%, rgba(255, 120, 0, 0.08) 60%, transparent 74%) !important;
+  border: 3px solid rgba(255, 145, 0, 0.85);
+  box-shadow:
+    0 0 30px rgba(255, 120, 0, 0.55),
+    0 0 80px rgba(255, 80, 0, 0.35),
+    inset 0 0 40px rgba(255, 130, 0, 0.4) !important;
+  filter: none !important;
+  animation: ultronRingBreath 3.2s ease-in-out infinite !important;
+}
+
+/* Внешние вращающиеся оранжевые сегменты */
+.orb::before {
+  content: '';
+  position: absolute;
+  top: -22px !important;
+  left: -22px !important;
+  width: calc(100% + 44px) !important;
+  height: calc(100% + 44px) !important;
+  border-radius: 50%;
+  border: none !important;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 20deg,
+    #ff6a00 25deg 55deg,
+    #ffb700 60deg 85deg,
+    transparent 90deg 140deg,
+    #ff5100 145deg 190deg,
+    #ff9d00 195deg 220deg,
+    transparent 225deg 280deg,
+    #ff7700 285deg 330deg,
+    transparent 335deg 360deg
+  ) !important;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 7px)) !important;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 7px)) !important;
+  filter: drop-shadow(0 0 12px #ff7700) drop-shadow(0 0 24px #ff4500) !important;
+  opacity: 0.95 !important;
+  animation: ultronSpinCW 12s linear infinite !important;
+}
+
+/* Внутренние пунктирные/сегментные кольца */
+.orb::after {
+  content: '';
+  position: absolute;
+  top: 14% !important;
+  left: 14% !important;
+  width: 72% !important;
+  height: 72% !important;
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 170, 50, 0.7) !important;
+  background: conic-gradient(
+    from 180deg,
+    transparent 0deg 40deg,
+    #ff8800 45deg 90deg,
+    transparent 95deg 180deg,
+    #ffae00 185deg 240deg,
+    transparent 245deg 360deg
+  ) !important;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px)) !important;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px)) !important;
+  filter: drop-shadow(0 0 10px #ff9900) !important;
+  opacity: 0.85 !important;
+  animation: ultronSpinCCW 8s linear infinite !important;
+}
+
+@keyframes ultronSpinCW {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+@keyframes ultronSpinCCW {
+  from { transform: rotate(360deg); }
+  to   { transform: rotate(0deg); }
+}
+@keyframes ultronRingBreath {
+  0%, 100% {
+    transform: scale(1);
+    border-color: rgba(255, 145, 0, 0.8);
+    box-shadow: 0 0 28px rgba(255,120,0,.5), 0 0 75px rgba(255,80,0,.3), inset 0 0 38px rgba(255,130,0,.35);
+  }
+  50% {
+    transform: scale(1.04);
+    border-color: rgba(255, 180, 40, 1);
+    box-shadow: 0 0 45px rgba(255,150,0,.75), 0 0 110px rgba(255,90,0,.45), inset 0 0 55px rgba(255,150,0,.5);
+  }
+}
+
+/* Состояния: слушает / думает / говорит */
+.orb.listening {
+  animation: ultronListen 1s ease-in-out infinite !important;
+  border-color: #ffcc00 !important;
+  box-shadow: 0 0 50px #ffaa00, 0 0 120px rgba(255,180,0,.6), inset 0 0 50px rgba(255,180,0,.5) !important;
+}
+.orb.thinking {
+  animation: ultronThink 0.8s ease-in-out infinite !important;
+  border-color: #ff5500 !important;
+  box-shadow: 0 0 55px #ff4400, 0 0 130px rgba(255,60,0,.65), inset 0 0 55px rgba(255,70,0,.55) !important;
+}
+.orb.speaking {
+  animation: ultronSpeak 0.45s ease-in-out infinite !important;
+  border-color: #ffaa00 !important;
+  box-shadow: 0 0 60px #ff8800, 0 0 140px rgba(255,110,0,.7), inset 0 0 60px rgba(255,120,0,.55) !important;
+}
+
+@keyframes ultronListen {
+  0%, 100% { transform: scale(1.02); }
+  50%      { transform: scale(1.09); }
+}
+@keyframes ultronThink {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50%      { transform: scale(1.05) rotate(15deg); }
+}
+@keyframes ultronSpeak {
+  0%, 100% { transform: scale(1.04); }
+  50%      { transform: scale(1.12); }
+}
+</style>
 </body>
 </html>
