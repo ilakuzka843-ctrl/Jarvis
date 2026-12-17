@@ -1421,5 +1421,31 @@ document.addEventListener("error", function(e){
   }
 })();
 </script>
+<script>
+(function(){
+  function cleanReplyText(t){
+    if (typeof t !== "string") return t;
+    var s = t.trim();
+    if (s.startsWith("{") && s.includes('"reply"')){
+      try {
+        var j = JSON.parse(s);
+        if (j && typeof j.reply === "string") return j.reply;
+      } catch(e){
+        var m = s.match(/"reply"\s*:\s*"([^"]+)"/);
+        if (m) return m[1];
+      }
+    }
+    return t;
+  }
+
+  // Подчищаем уже отрисованные пузыри (если они есть)
+  document.querySelectorAll('.msg.jarvis').forEach(function(el){
+    var txt = el.textContent || "";
+    if (txt.trim().startsWith("{") && txt.includes('"reply"')){
+      el.textContent = cleanReplyText(txt);
+    }
+  });
+})();
+</script>
 </body>
 </html>
