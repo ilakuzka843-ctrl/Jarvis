@@ -1447,5 +1447,121 @@ document.addEventListener("error", function(e){
   });
 })();
 </script>
+<script>
+(function(){
+  const MEM_KEY = "jarvis_memory_v1";
+
+  function loadMem(){
+    try { return JSON.parse(localStorage.getItem(MEM_KEY) || "{}") || {}; }
+    catch(e){ return {}; }
+  }
+  function saveMem(m){
+    try { localStorage.setItem(MEM_KEY, JSON.stringify(m || {})); } catch(e){}
+  }
+
+  // Оборачиваем fetch: всегда отправляем актуальную память и сохраняем обновлённую с сервера
+  const prevFetch = window.fetch.bind(window);
+  window.fetch = async function(input, init){
+    let bodyObj = null;
+    try {
+      if (init && String(init.method || "").toUpperCase() === "POST" && typeof init.body === "string") {
+        const p = JSON.parse(init.body);
+        if (p && Array.isArray(p.messages)) {
+          bodyObj = p;
+          bodyObj.memory = loadMem();
+        }
+      }
+    } catch(e){}
+
+    const finalInit = bodyObj ? Object.assign({}, init, { body: JSON.stringify(bodyObj) }) : init;
+    const res = await prevFetch(input, finalInit);
+
+    try {
+      const clone = res.clone();
+      const data = await clone.json();
+      if (data && data.memory && typeof data.memory === "object") {
+        saveMem(data.memory);
+      }
+    } catch(e){}
+
+    return res;
+  };
+
+  // Добавляем управление памятью в окно настроек ⚙
+  const modalActions = document.querySelector(".modal-actions");
+  const modalCard = document.querySelector(".modal-card");
+  if (modalCard && modalActions && !document.getElementById("memBox")) {
+    const memBox = document.createElement("div");
+    memBox.id = "memBox";
+    memBox.style.cssText = "margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,160,50,.18);font-size:12px;color:#b8c4d0;line-height:1.45;max-height:140px;overflow:auto;";
+    memBox.innerHTML = "<b style='color:#ffbd5c'>Долговременная память:</b><div id='memFactsList' style='margin-top:6px;'>—</div>";
+
+    const memBtns = document.createElement("div");
+    memBtns.style.cssText = "display:flex;gap:8px;margin-top:10px;";
+    memBtns.innerHTML = `
+      <button class="btn-text" id="memRefreshBtn" style="flex:1;font-size:12px;padding:8px;">Показать</button>
+      <button class="btn-text" id="memClearBtn" style="flex:1;font-size:12px;padding:8px;color:#ff9d7a;">Забыть всё</button>
+    `;
+
+    modalCard.appendChild(memBox);
+    modalCard.appendChild(memBtns);
+
+    const listEl = document.getElementById("memFactsList");
+
+    function renderMem(){
+      const m = loadMem();
+      const facts = Array.isArray(m.facts) ? m.facts : [];
+      if (!facts.length) {
+        listEl.textContent = "Пока ничего не запомнено.";
+      } else {
+        listEl.innerHTML = facts.map((f, i) => `<div>${i + 1}. ${String(f).replace(/</g,"&lt;")}</div>`).join("");
+      }
+    }
+
+    document.getElementById("memRefreshBtn").onclick = renderMem;
+    document.getElementById("memClearBtn").onclick = function(){
+      saveMem({ facts: [] });
+      renderMem();
+    };
+
+    // Обновлять список при каждом открытии настроек
+    const settingsBtn = document.getElementById("settingsBtn");
+    if (settingsBtn) {
+      settingsBtn.addEventListener("click", function(){ setTimeout(renderMem, 50); });
+    }
+    renderMem();
+  }
+
+  // Страховка: если в чат всё же попал JSON — показываем только текст reply
+  function cleanBubble(el){
+    if (!el) return;
+    const txt = el.textContent || "";
+    const t = txt.trim();
+    if (t.startsWith("{") && t.includes('"reply"')){
+      try {
+        const j = JSON.parse(t);
+        if (j && typeof j.reply === "string") {
+          el.textContent = j.reply;
+          return;
+        }
+      } catch(e){
+        const m = t.match(/"reply"\s*:\s*"([^"]+)"/);
+        if (m) { el.textContent = m[1]; return; }
+      }
+    }
+  }
+  const obs = new MutationObserver(function(muts){
+    muts.forEach(function(mu){
+      mu.addedNodes.forEach(function(node){
+        if (node && node.nodeType === 1 && node.classList && node.classList.contains("jarvis")) {
+          cleanBubble(node);
+        }
+      });
+    });
+  });
+  const chatEl = document.getElementById("chat");
+  if (chatEl) obs.observe(chatEl, { childList: true, subtree: true });
+})();
+</script>
 </body>
 </html>
