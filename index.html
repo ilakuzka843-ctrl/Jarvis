@@ -185,6 +185,40 @@ if(window.speechSynthesis){
   speechSynthesis.getVoices();
   speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices();
 }
+// --- ELEVENLABS VOICE HOOK ---
+(function(){
+  const _f = window.fetch;
+  let _a = null, _audio = null;
+  window.fetch = async function(...args){
+    const r = await _f.apply(this, args);
+    try {
+      const j = await r.clone().json();
+      if(j && j.audio) _a = j.audio;
+    } catch(e){}
+    return r;
+  };
+  window.speak = function(text){
+    if(_audio){ _audio.pause(); _audio = null; }
+    if(window.speechSynthesis) speechSynthesis.cancel();
+    if(_a){
+      const b64 = _a; _a = null;
+      _audio = new Audio("data:audio/mpeg;base64," + b64);
+      _audio.onplay = () => setOrb("speaking");
+      _audio.onended = () => { setOrb(""); _audio = null; };
+      _audio.play().catch(()=>{});
+      return;
+    }
+    if(!window.speechSynthesis) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang="ru-RU"; u.rate=1.05; u.pitch=.95;
+    const vs = speechSynthesis.getVoices();
+    const ru = vs.find(v => v.lang && v.lang.startsWith("ru"));
+    if(ru) u.voice = ru;
+    u.onstart = () => setOrb("speaking");
+    u.onend = () => setOrb("");
+    speechSynthesis.speak(u);
+  };
+})();
 </script>
 </body>
 </html>
