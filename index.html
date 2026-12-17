@@ -1228,5 +1228,198 @@ document.addEventListener("error", function(e){
   }
 }, true);
 </script>
+<style>
+.msg-text{white-space:pre-wrap}
+.msg-img{
+  display:block;max-width:100%;max-height:280px;width:auto;
+  border-radius:12px;margin-bottom:6px;
+  border:1px solid rgba(255,170,60,.28);background:#0b0f15;
+}
+</style>
+
+<script>
+(function(){
+  const HISTORY_KEY = "jarvis_chat_history_v1";
+  const MAX_STORE = 40;   // сколько сообщений хранить на телефоне
+  const MAX_SEND  = 14;   // сколько последних сообщений отправлять модели
+
+  function loadHistory(){
+    try {
+      const raw = localStorage.getItem(HISTORY_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch(e){ return []; }
+  }
+
+  function saveHistory(arr){
+    // Оставляем картинки только у последних 2 сообщений, чтобы не переполнить localStorage
+    let imgCount = 0;
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (arr[i] && arr[i].img) {
+        imgCount++;
+        if (imgCount > 2) delete arr[i].img;
+      }
+    }
+    const trimmed = arr.slice(-MAX_STORE);
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(trimmed));
+    } catch(e) {
+      // Если места всё равно не хватило — убираем все картинки и пробуем снова
+      for (const item of trimmed) { if (item) delete item.img; }
+      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(trimmed.slice(-20))); } catch(e2){}
+    }
+  }
+
+  function renderHistory(){
+    const chat = document.getElementById("chat");
+    if (!chat) return;
+    const history = loadHistory();
+    chat.innerHTML = "";
+
+    const greet = document.createElement("div");
+    greet.className = "msg jarvis";
+    greet.textContent = "Слушаю, сэр.";
+    chat.appendChild(greet);
+
+    for (const h of history) {
+      if (!h || !h.role) continue;
+      const d = document.createElement("div");
+      d.className = "msg " + (h.role === "user" ? "user" : "jarvis");
+
+      if (h.img) {
+        const im = document.createElement("img");
+        im.className = "msg-img";
+        im.src = h.img;
+        im.alt = h.role === "user" ? "Ваше изображение" : "Изображение";
+        d.appendChild(im);
+      }
+
+      if (h.content) {
+        const t = document.createElement("div");
+        t.className = "msg-text";
+        t.textContent = h.content;
+        d.appendChild(t);
+      }
+
+      chat.appendChild(d);
+    }
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  // Показываем сохранённую переписку при запуске
+  renderHistory();
+
+  // Перехватываем запросы к Worker: добавляем историю диалога и сохраняем ответы
+  const originalFetch = window.fetch.bind(window);
+
+  window.fetch = async function(input, init){
+    let bodyObj = null;
+    let isChat = false;
+
+    try {
+      if (init && init.method && String(init.method).toUpperCase() === "POST" && typeof init.body === "string") {
+        const parsed = JSON.parse(init.body);
+        if (parsed && Array.isArray(parsed.messages) && parsed.messages.length > 0) {
+          bodyObj = parsed;
+          isChat = true;
+        }
+      }
+    } catch(e){}
+
+    if (!isChat) return originalFetch(input, init);
+
+    const incoming = bodyObj.messages;
+    const currentMsg = incoming[incoming.length - 1];
+
+    let userText = "";
+    let userImg = null;
+
+    if (typeof currentMsg.content === "string") {
+      userText = currentMsg.content;
+    } else if (Array.isArray(currentMsg.content)) {
+      for (const part of currentMsg.content) {
+        if (!part) continue;
+        if (part.type === "text") userText += (part.text || "");
+        if (part.type === "image_url" && part.image_url && part.image_url.url) {
+          userImg = part.image_url.url;
+        }
+      }
+      userText = userText.trim();
+    }
+
+    const history = loadHistory();
+
+    // Собираем историю для модели (старые картинки заменяем текстовой пометкой)
+    const apiMessages = [];
+    const histSlice = history.slice(-MAX_SEND);
+
+    for (const h of histSlice) {
+      if (!h || !h.role) continue;
+      if (h.role === "user") {
+        let txt = h.content || "";
+        if (h.img) txt = (txt ? txt + " " : "") + "[Пользователь отправил изображение]";
+        apiMessages.push({ role: "user", content: txt || "[Изображение]" });
+      } else {
+        apiMessages.push({ role: "assistant", content: h.content || "" });
+      }
+    }
+
+    // Текущее сообщение
+    if (userImg) {
+      apiMessages.push({
+        role: "user",
+        content: [
+          { type: "text", text: userText || "Осмотри это изображение и опиши, что на нём, сэр." },
+          { type: "image_url", image_url: { url: userImg } }
+        ]
+      });
+    } else {
+      apiMessages.push({ role: "user", content: userText });
+    }
+
+    bodyObj.messages = apiMessages;
+    const newInit = Object.assign({}, init, { body: JSON.stringify(bodyObj) });
+
+    const response = await originalFetch(input, newInit);
+
+    // Сохраняем пару «пользователь + JARVIS» после успешного ответа
+    try {
+      const cloned = response.clone();
+      const data = await cloned.json();
+      if (data && typeof data.reply === "string" && data.reply.trim()) {
+        const updated = loadHistory();
+        updated.push({
+          role: "user",
+          content: userText || (userImg ? "[Изображение]" : ""),
+          img: userImg || null
+        });
+        updated.push({
+          role: "assistant",
+          content: data.reply.trim()
+        });
+        saveHistory(updated);
+      }
+    } catch(e){}
+
+    return response;
+  };
+
+  // Кнопка «Очистить чат» в настройках
+  const modal = document.getElementById("modal");
+  const modalActions = document.querySelector(".modal-actions");
+  if (modal && modalActions) {
+    const clearBtn = document.createElement("button");
+    clearBtn.className = "btn-text";
+    clearBtn.textContent = "Очистить чат";
+    clearBtn.style.marginRight = "auto";
+    clearBtn.onclick = function(){
+      localStorage.removeItem(HISTORY_KEY);
+      renderHistory();
+      modal.classList.add("hidden");
+    };
+    modalActions.insertBefore(clearBtn, modalActions.firstChild);
+  }
+})();
+</script>
 </body>
 </html>
