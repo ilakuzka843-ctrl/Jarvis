@@ -657,5 +657,342 @@ if(window.speechSynthesis){
   animate();
 })();
 </script>
+<style>
+#orb3d-canvas { display: none !important; }
+.orb { opacity: 0 !important; }
+#jarvis-sphere-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+</style>
+
+<script>
+(function(){
+  if (!window.THREE) return;
+
+  // Отключаем старую анимацию "атома" и убираем его canvas
+  const oldCanvas = document.getElementById('orb3d-canvas');
+  if (oldCanvas) oldCanvas.remove();
+  const nativeRAF = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = function(cb) {
+    if (cb && cb.name === 'animate') return 0;
+    return nativeRAF(cb);
+  };
+
+  const canvas = document.createElement('canvas');
+  canvas.id = 'jarvis-sphere-canvas';
+  document.body.appendChild(canvas);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x000000, 0);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+
+  const sphereGroup = new THREE.Group();
+  scene.add(sphereGroup);
+
+  const R = 2.35;
+  const colOrange = 0xff7a00;
+  const colGold = 0xffb84d;
+  const colLight = 0xffe2a8;
+
+  // 1. Сферическая оболочка с эффектом Френеля (полый светящийся шар)
+  const fresnelMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colGold) },
+      uColor2: { value: new THREE.Color(colOrange) },
+      uOpacity: { value: 0.95 },
+      uPower: { value: 2.4 }
+    },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vView;
+      void main() {
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vView = normalize(-mvPosition.xyz);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vNormal;
+      varying vec3 vView;
+      uniform vec3 uColor;
+      uniform vec3 uColor2;
+      uniform float uOpacity;
+      uniform float uPower;
+      void main() {
+        float f = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), uPower);
+        vec3 col = mix(uColor2, uColor, f);
+        gl_FragColor = vec4(col, f * uOpacity);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const fresnelShell = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), fresnelMat);
+  sphereGroup.add(fresnelShell);
+
+  // Мягкая внешняя аура вокруг сферы
+  const auraMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colOrange) },
+      uOpacity: { value: 0.45 },
+      uPower: { value: 1.6 }
+    },
+    vertexShader: fresnelMat.vertexShader,
+    fragmentShader: `
+      varying vec3 vNormal;
+      varying vec3 vView;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uPower;
+      void main() {
+        float f = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), uPower);
+        gl_FragColor = vec4(uColor, f * uOpacity);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.BackSide
+  });
+  const auraShell = new THREE.Mesh(new THREE.SphereGeometry(R * 1.06, 48, 32), auraMat);
+  sphereGroup.add(auraShell);
+
+  // 2. Голографическая сетка сферы (параллели и меридианы)
+  const gridGroup = new THREE.Group();
+  const gridMat = new THREE.LineBasicMaterial({
+    color: colGold,
+    transparent: true,
+    opacity: 0.28,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const gridMatDim = new THREE.LineBasicMaterial({
+    color: colOrange,
+    transparent: true,
+    opacity: 0.18,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+
+  // Параллели
+  for (let lat = -72; lat <= 72; lat += 18) {
+    const phi = lat * Math.PI / 180;
+    const y = R * Math.sin(phi);
+    const rad = R * Math.cos(phi);
+    const pts = [];
+    const seg = 72;
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      pts.push(new THREE.Vector3(rad * Math.cos(a), y, rad * Math.sin(a)));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const line = new THREE.Line(geo, (lat === 0 || Math.abs(lat) === 18) ? gridMat : gridMatDim);
+    gridGroup.add(line);
+  }
+
+  // Меридианы
+  for (let lon = 0; lon < 180; lon += 20) {
+    const theta = lon * Math.PI / 180;
+    const pts = [];
+    const seg = 60;
+    for (let i = 0; i <= seg; i++) {
+      const phi = -Math.PI / 2 + (i / seg) * Math.PI;
+      const x = R * Math.cos(phi) * Math.cos(theta);
+      const y = R * Math.sin(phi);
+      const z = R * Math.cos(phi) * Math.sin(theta);
+      pts.push(new THREE.Vector3(x, y, z));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    gridGroup.add(new THREE.Line(geo, gridMatDim));
+  }
+  sphereGroup.add(gridGroup);
+
+  // 3. Точки-частицы по поверхности сферы
+  const surfCount = 1100;
+  const surfPos = new Float32Array(surfCount * 3);
+  for (let i = 0; i < surfCount; i++) {
+    const t = (i + 0.5) / surfCount;
+    const y = 1 - 2 * t;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = i * 2.399963229728653;
+    const rad = R * 0.992;
+    surfPos[i * 3] = rad * Math.cos(theta) * r;
+    surfPos[i * 3 + 1] = rad * y;
+    surfPos[i * 3 + 2] = rad * Math.sin(theta) * r;
+  }
+  const surfGeo = new THREE.BufferGeometry();
+  surfGeo.setAttribute('position', new THREE.BufferAttribute(surfPos, 3));
+  const surfPoints = new THREE.Points(surfGeo, new THREE.PointsMaterial({
+    color: colLight,
+    size: 0.045,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  }));
+  sphereGroup.add(surfPoints);
+
+  // 4. Внутреннее ядро и энергия внутри сферы
+  function makeRadialTexture(innerColor, midColor, outerColor) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, innerColor);
+    g.addColorStop(0.28, midColor);
+    g.addColorStop(1, outerColor);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+    return new THREE.CanvasTexture(c);
+  }
+  const glowTex = makeRadialTexture(
+    'rgba(255,235,190,1)',
+    'rgba(255,145,30,0.6)',
+    'rgba(255,70,0,0)'
+  );
+  const coreSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  }));
+  coreSprite.scale.set(R * 1.5, R * 1.5, 1);
+  sphereGroup.add(coreSprite);
+
+  // Внутренние частицы
+  const innerCount = 420;
+  const innerPos = new Float32Array(innerCount * 3);
+  for (let i = 0; i < innerCount; i++) {
+    const rr = Math.pow(Math.random(), 0.7) * R * 0.72;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    innerPos[i * 3] = rr * Math.sin(ph) * Math.cos(th);
+    innerPos[i * 3 + 1] = rr * Math.sin(ph) * Math.sin(th);
+    innerPos[i * 3 + 2] = rr * Math.cos(ph);
+  }
+  const innerGeo = new THREE.BufferGeometry();
+  innerGeo.setAttribute('position', new THREE.BufferAttribute(innerPos, 3));
+  const innerPoints = new THREE.Points(innerGeo, new THREE.PointsMaterial({
+    color: colGold,
+    size: 0.05,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  }));
+  sphereGroup.add(innerPoints);
+
+  // 5. Сканирующая дуга по поверхности сферы
+  const scanGroup = new THREE.Group();
+  const scanArc = new THREE.Mesh(
+    new THREE.TorusGeometry(R * 0.985, 0.012, 8, 100, Math.PI * 0.55),
+    new THREE.MeshBasicMaterial({
+      color: colLight,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  scanArc.rotation.x = Math.PI / 2;
+  scanArc.rotation.z = 0.3;
+  scanGroup.add(scanArc);
+  scanGroup.rotation.x = 0.45;
+  scanGroup.rotation.y = 0.2;
+  sphereGroup.add(scanGroup);
+
+  // Тонкий экватор по поверхности
+  const equator = new THREE.Mesh(
+    new THREE.TorusGeometry(R * 0.995, 0.008, 8, 120),
+    new THREE.MeshBasicMaterial({
+      color: colOrange,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  equator.rotation.x = Math.PI / 2;
+  sphereGroup.add(equator);
+
+  // Подгонка камеры: сфера ~80% ширины (в портрете) и не вылезает в альбоме
+  function fitCamera() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const aspect = w / h;
+    camera.aspect = aspect;
+    const vFov = camera.fov * Math.PI / 180;
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+    const distV = (R * 1.12) / (0.72 * Math.tan(vFov / 2));
+    const distH = (R * 1.12) / (0.80 * Math.tan(hFov / 2));
+    const dist = Math.max(distV, distH);
+    camera.position.set(0, 0, dist);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  }
+  fitCamera();
+  window.addEventListener('resize', fitCamera);
+
+  let t = 0;
+  function animateSphere() {
+    nativeRAF(animateSphere);
+    t += 0.016;
+
+    const orbEl = document.getElementById('orb');
+    const cls = orbEl ? orbEl.className : '';
+    const listening = cls.includes('listening');
+    const thinking = cls.includes('thinking');
+    const speaking = cls.includes('speaking');
+
+    let speed = 1;
+    let energy = 0;
+    if (listening) { speed = 1.9; energy = 0.45; }
+    if (thinking) { speed = 2.8; energy = 0.75; }
+    if (speaking) { speed = 2.3; energy = 0.65; }
+
+    sphereGroup.rotation.y += 0.0025 * speed;
+    sphereGroup.rotation.x = Math.sin(t * 0.25) * 0.12;
+    gridGroup.rotation.y -= 0.0018 * speed;
+    innerPoints.rotation.y += 0.006 * speed;
+    innerPoints.rotation.x += 0.003 * speed;
+
+    scanGroup.rotation.y += 0.012 * speed;
+    scanGroup.rotation.z = Math.sin(t * 0.7) * 0.35;
+
+    const basePulse = 1 + Math.sin(t * (speaking ? 7.5 : thinking ? 5 : 2.2)) * (0.04 + energy * 0.06);
+    coreSprite.scale.set(R * 1.5 * basePulse, R * 1.5 * basePulse, 1);
+    coreSprite.material.opacity = 0.65 + energy * 0.25 + Math.sin(t * 3) * 0.08;
+
+    fresnelMat.uniforms.uOpacity.value = 0.85 + energy * 0.3 + Math.sin(t * 2.4) * 0.08;
+    auraMat.uniforms.uOpacity.value = 0.35 + energy * 0.25 + Math.sin(t * 2.0) * 0.05;
+
+    surfPoints.material.opacity = 0.65 + energy * 0.25 + Math.sin(t * 3.5) * 0.08;
+    gridMat.opacity = 0.24 + energy * 0.16;
+    gridMatDim.opacity = 0.15 + energy * 0.12;
+
+    const scale = 1 + Math.sin(t * (speaking ? 6 : 2)) * (0.012 + energy * 0.02);
+    sphereGroup.scale.set(scale, scale, scale);
+
+    renderer.render(scene, camera);
+  }
+  animateSphere();
+})();
+</script>
 </body>
 </html>
