@@ -1215,5 +1215,18 @@ document.getElementById("saveBtn").onclick = () => {
   }
 })();
 </script>
+<script>
+document.addEventListener("error", function(e){
+  if(e.target && e.target.tagName === "IMG" && e.target.classList.contains("msg-img")){
+    e.target.style.display = "none";
+    if(!e.target.nextSibling || !e.target.nextSibling.classList || !e.target.nextSibling.classList.contains("img-hint")){
+      const err = document.createElement("div");
+      err.className = "img-hint";
+      err.textContent = "Не удалось загрузить изображение. Попробуйте ещё раз.";
+      e.target.parentNode.appendChild(err);
+    }
+  }
+}, true);
+</script>
 </body>
 </html>
