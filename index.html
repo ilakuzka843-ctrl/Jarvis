@@ -1855,5 +1855,72 @@ html, body {
   }
 })();
 </script>
+<style>
+/* Убираем text-indent, который мог ломать клики/иконки на iOS */
+#micBtn, #imgBtn, #sendBtn, #settingsBtn {
+  text-indent: 0 !important;
+}
+</style>
+
+<script>
+(function(){
+  // 1. Чистим историю от старых битых JSON-сообщений
+  try {
+    const key = "jarvis_chat_history_v1";
+    const arr = JSON.parse(localStorage.getItem(key) || "[]");
+    if (Array.isArray(arr)) {
+      const cleaned = [];
+      for (const h of arr) {
+        if (!h || !h.role) continue;
+        let c = typeof h.content === "string" ? h.content.trim() : "";
+        if (c.startsWith("{") && c.includes('"reply"')) {
+          try {
+            const j = JSON.parse(c);
+            if (j && typeof j.reply === "string") c = j.reply;
+          } catch(e) {
+            const m = c.match(/"reply"\s*:\s*"([^"]+)"/);
+            if (m) c = m[1];
+          }
+        }
+        if (!c && !h.img) continue;
+        cleaned.push(Object.assign({}, h, { content: c }));
+      }
+      localStorage.setItem(key, JSON.stringify(cleaned.slice(-30)));
+    }
+  } catch(e){}
+
+  // 2. Защита от вечного «Думаю.../Грузится»: таймаут на запрос 20 сек + разблокировка UI
+  const prevFetch = window.fetch.bind(window);
+  window.fetch = async function(input, init){
+    let isChat = false;
+    try {
+      if (init && String(init.method || "").toUpperCase() === "POST" && typeof init.body === "string") {
+        const p = JSON.parse(init.body);
+        if (p && Array.isArray(p.messages)) isChat = true;
+      }
+    } catch(e){}
+
+    if (!isChat) return prevFetch(input, init);
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const res = await prevFetch(input, Object.assign({}, init, { signal: ctrl.signal }));
+      clearTimeout(timer);
+      return res;
+    } catch (e) {
+      clearTimeout(timer);
+      const btn = document.getElementById("sendBtn");
+      if (btn) btn.disabled = false;
+      if (typeof setState === "function") setState("idle");
+      return new Response(JSON.stringify({
+        reply: "Превышено время ожидания, сэр. Проверьте соединение или попробуйте ещё раз.",
+        audio: null,
+        image: null
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+  };
+})();
+</script>
 </body>
 </html>
