@@ -950,5 +950,270 @@ document.getElementById("saveBtn").onclick = () => {
   animate();
 })();
 </script>
+<style>
+.msg-img{
+  display:block;
+  max-width:100%;
+  max-height:300px;
+  width:auto;
+  border-radius:12px;
+  margin-bottom:6px;
+  border:1px solid rgba(255,170,60,.28);
+  background:#0b0f15;
+}
+.msg-text{white-space:pre-wrap}
+.img-hint{
+  font-size:11px;
+  color:#b98952;
+  margin-top:4px;
+}
+.img-preview-bar{
+  position:relative;
+  z-index:15;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:8px 14px;
+  background:rgba(12,16,22,.92);
+  border-top:1px solid rgba(255,150,40,.18);
+}
+.img-preview-bar.hidden{display:none}
+.img-preview-thumb{
+  width:54px;height:54px;object-fit:cover;
+  border-radius:10px;
+  border:1px solid rgba(255,165,60,.45);
+}
+.img-preview-label{
+  flex:1;font-size:12px;color:#ffbd66;
+}
+.img-cancel-btn{
+  width:32px;height:32px;border-radius:50%;
+  border:1px solid rgba(255,160,50,.28);
+  background:rgba(255,255,255,.06);
+  color:#ffb347;font-size:14px;
+}
+</style>
+
+<script>
+(function(){
+  if(!window.THREE && !document.getElementById("jarvis-canvas")){
+    // даже если 3D не загрузился, работа с фото всё равно подключится
+  }
+
+  const inputWrap = document.querySelector(".input-wrap");
+  const chat = document.getElementById("chat");
+  const input = document.getElementById("input");
+  const sendBtn = document.getElementById("sendBtn");
+  const micBtn = document.getElementById("micBtn");
+
+  // Скрытый input для выбора/съёмки фото
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.accept = "image/*";
+  fileInput.style.display = "none";
+  document.body.appendChild(fileInput);
+
+  // Кнопка камеры/галереи
+  const imgBtn = document.createElement("button");
+  imgBtn.className = "btn";
+  imgBtn.id = "imgBtn";
+  imgBtn.title = "Прикрепить изображение";
+  imgBtn.textContent = "📷";
+  if(inputWrap && micBtn){
+    inputWrap.insertBefore(imgBtn, micBtn.nextSibling);
+  } else if(inputWrap){
+    inputWrap.insertBefore(imgBtn, input);
+  }
+
+  // Панель превью выбранного фото
+  const previewBar = document.createElement("div");
+  previewBar.className = "img-preview-bar hidden";
+  previewBar.innerHTML = `
+    <img class="img-preview-thumb" id="imgPreviewThumb" alt="">
+    <div class="img-preview-label">Изображение готово к отправке</div>
+    <button class="img-cancel-btn" id="imgCancelBtn">✕</button>
+  `;
+  if(inputWrap && inputWrap.parentNode){
+    inputWrap.parentNode.insertBefore(previewBar, inputWrap);
+  }
+
+  const previewThumb = document.getElementById("imgPreviewThumb");
+  const cancelBtn = document.getElementById("imgCancelBtn");
+
+  let pendingImage = null;
+  let lastUploadedImage = null;
+
+  function clearPendingImage(){
+    pendingImage = null;
+    previewThumb.removeAttribute("src");
+    previewBar.classList.add("hidden");
+  }
+
+  function addMessageWithImage(text, who, imgSrc, showHint){
+    const d = document.createElement("div");
+    d.className = "msg " + who;
+
+    if(imgSrc){
+      const img = document.createElement("img");
+      img.className = "msg-img";
+      img.src = imgSrc;
+      img.alt = who === "user" ? "Ваше изображение" : "Изображение от JARVIS";
+      d.appendChild(img);
+
+      if(showHint){
+        const hint = document.createElement("div");
+        hint.className = "img-hint";
+        hint.textContent = "Удерживайте картинку, чтобы сохранить в «Фото»";
+        d.appendChild(hint);
+      }
+    }
+
+    if(text){
+      const t = document.createElement("div");
+      t.className = "msg-text";
+      t.textContent = text;
+      d.appendChild(t);
+    }
+
+    chat.appendChild(d);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function compressImage(file, maxSide, quality){
+    maxSide = maxSide || 1024;
+    quality = quality || 0.78;
+    return new Promise(function(resolve, reject){
+      const reader = new FileReader();
+      reader.onload = function(){
+        const img = new Image();
+        img.onload = function(){
+          let w = img.width, h = img.height;
+          if(w > h && w > maxSide){ h = Math.round(h * maxSide / w); w = maxSide; }
+          else if(h >= w && h > maxSide){ w = Math.round(w * maxSide / h); h = maxSide; }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.onerror = function(){ reject(new Error("Не удалось прочитать изображение")); };
+        img.src = reader.result;
+      };
+      reader.onerror = function(){ reject(new Error("Ошибка чтения файла")); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  imgBtn.addEventListener("click", function(){
+    fileInput.value = "";
+    fileInput.click();
+  });
+
+  fileInput.addEventListener("change", async function(){
+    const file = fileInput.files && fileInput.files[0];
+    if(!file) return;
+    try {
+      if(typeof setStatus === "function") setStatus("Обрабатываю изображение...");
+      const dataUrl = await compressImage(file, 1024, 0.78);
+      pendingImage = dataUrl;
+      previewThumb.src = dataUrl;
+      previewBar.classList.remove("hidden");
+      if(typeof setStatus === "function") setStatus("");
+    } catch(e) {
+      if(typeof setStatus === "function") setStatus("Ошибка изображения: " + e.message);
+    }
+  });
+
+  cancelBtn.addEventListener("click", function(){
+    clearPendingImage();
+    fileInput.value = "";
+  });
+
+  async function sendWithImage(rawText){
+    let text = (rawText || "").trim();
+    const img = pendingImage;
+
+    if(!text && !img) return;
+
+    const workerUrl = (typeof getWorkerUrl === "function" ? getWorkerUrl() : localStorage.getItem("jarvis_worker_url") || "");
+    if(!workerUrl){
+      if(typeof openSettings === "function") openSettings();
+      return;
+    }
+
+    const userText = text || "Осмотри это изображение и опиши, что на нём, сэр.";
+    addMessageWithImage(userText, "user", img, false);
+    if(img) lastUploadedImage = img;
+
+    input.value = "";
+    clearPendingImage();
+
+    sendBtn.disabled = true;
+    if(typeof setState === "function") setState("thinking");
+
+    try {
+      const memory = JSON.parse(localStorage.getItem("jarvis_memory_v1") || "{}");
+      const content = img
+        ? [
+            { type: "text", text: userText },
+            { type: "image_url", image_url: { url: img } }
+          ]
+        : userText;
+
+      const res = await fetch(workerUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: content }],
+          memory: memory
+        })
+      });
+
+      const data = await res.json();
+      const reply = data.reply || "Не смог ответить, сэр.";
+      let replyImage = data.image || null;
+
+      // Если попросили показать/прислать своё прошлое фото
+      if(!replyImage && !img && lastUploadedImage &&
+         /(покажи|отправь|пришли|верни|скинь).*(фото|картинк|изображен|снимок)|(фото|картинк|изображен).*(назад|мне)/i.test(userText)){
+        replyImage = lastUploadedImage;
+      }
+
+      addMessageWithImage(reply, "jarvis", replyImage, !!replyImage && !(replyImage === lastUploadedImage && !data.image));
+
+      if(typeof playReply === "function"){
+        playReply(reply, data.audio || null);
+      }
+    } catch(e) {
+      addMessageWithImage("Сбой связи, сэр. " + e.message, "jarvis", null, false);
+      if(typeof setState === "function") setState("idle");
+    } finally {
+      sendBtn.disabled = false;
+    }
+  }
+
+  // Переопределяем глобальную отправку, чтобы работали и кнопка, и Enter, и голос
+  window.send = sendWithImage;
+
+  // Заново привязываем отправку по кнопке и Enter
+  sendBtn.onclick = function(){ sendWithImage(input.value); };
+  input.onkeydown = function(e){
+    if(e.key === "Enter"){
+      e.preventDefault();
+      sendWithImage(input.value);
+    }
+  };
+
+  // Если голосовой ввод распознал текст — тоже отправляем через новую функцию с учётом фото
+  if(typeof recognition !== "undefined" && recognition){
+    recognition.onresult = function(e){
+      const t = e.results[0][0].transcript;
+      input.value = t;
+      sendWithImage(t);
+    };
+  }
+})();
+</script>
 </body>
 </html>
