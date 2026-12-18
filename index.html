@@ -313,6 +313,34 @@ setState("idle");
   const cr3=makeArcRing(CORE_R*1.35,0.009,0xfff0b8,0.55,Math.PI*0.40,2);cr3.rotation.y=Math.PI*0.5;cr3.rotation.z=0.6;
   coreRings.add(cr1,cr2,cr3);
 
+  // === КАМНИ БЕСКОНЕЧНОСТИ В ЦЕНТРЕ (ВРАЩАЮТСЯ КОЛЬЦОМ) ===
+  const stoneColors=[0x2196f3,0xffeb3b,0xf44336,0x9c27b0,0x4caf50,0xff9800];
+  const stoneColorObjs=stoneColors.map(c=>new THREE.Color(c));
+  const stoneRing=new THREE.Group();
+  stoneRing.position.y=0.0;
+  sphereGroup.add(stoneRing);
+  const stoneRadius=1.28;
+  const stones=[];
+  stoneColors.forEach((hex,i)=>{
+    const angle=(i/stoneColors.length)*Math.PI*2;
+    const gemMat=new THREE.MeshBasicMaterial({color:hex,transparent:true,opacity:0.95,blending:THREE.AdditiveBlending,depthWrite:false});
+    const gem=new THREE.Mesh(new THREE.OctahedronGeometry(0.075,0),gemMat);
+    gem.position.set(Math.cos(angle)*stoneRadius,0,Math.sin(angle)*stoneRadius);
+    gem.rotation.set(Math.random()*Math.PI,Math.random()*Math.PI,Math.random()*Math.PI);
+    stoneRing.add(gem);
+    const spr=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:hex,transparent:true,opacity:0.85,blending:THREE.AdditiveBlending,depthWrite:false}));
+    spr.scale.set(0.45,0.45,1);
+    spr.position.copy(gem.position);
+    stoneRing.add(spr);
+    stones.push({gem,spr,mat:gemMat,color:new THREE.Color(hex)});
+  });
+  const stoneOrbitRing=new THREE.Mesh(
+    new THREE.TorusGeometry(stoneRadius,0.006,6,96),
+    new THREE.MeshBasicMaterial({color:0x9fb0c4,transparent:true,opacity:0.28,blending:THREE.AdditiveBlending,depthWrite:false})
+  );
+  stoneOrbitRing.rotation.x=Math.PI/2;
+  stoneRing.add(stoneOrbitRing);
+
   const sphereFresnelMat=new THREE.ShaderMaterial({
     uniforms:coreUniforms,
     vertexShader:`varying vec3 vN;varying vec3 vV;void main(){vec4 mv=modelViewMatrix*vec4(position,1.0);vN=normalize(normalMatrix*normal);vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}`,
@@ -412,35 +440,36 @@ setState("idle");
   sGeo.setAttribute("aBranch",new THREE.Float32BufferAttribute(lBranch,1));
   neuralGroup.add(new THREE.LineSegments(sGeo,synMat));
 
-  // === СЕРЕБРЯНАЯ КРУПНАЯ НАДПИСЬ J.A.R.V.I.S. ===
+  // === СЕРЕБРЯНАЯ КРУПНАЯ НАДПИСЬ БЕЗ ЛИНИЙ ===
   const labelCanvas=document.createElement("canvas");labelCanvas.width=2400;labelCanvas.height=520;
   const lctx=labelCanvas.getContext("2d");
   lctx.clearRect(0,0,2400,520);
-  lctx.strokeStyle="rgba(210,220,232,0.55)";lctx.lineWidth=3;
-  lctx.beginPath();lctx.moveTo(190,86);lctx.lineTo(2210,86);lctx.stroke();
-  lctx.strokeStyle="rgba(170,183,198,0.35)";lctx.lineWidth=2;
-  lctx.beginPath();lctx.moveTo(320,434);lctx.lineTo(2080,434);lctx.stroke();
   lctx.textAlign="center";lctx.textBaseline="middle";
-  lctx.font="700 260px -apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
+  lctx.font="700 300px -apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
   lctx.shadowColor="rgba(225,238,255,0.92)";lctx.shadowBlur=70;
-  const grad=lctx.createLinearGradient(0,130,0,390);
+  const grad=lctx.createLinearGradient(0,110,0,410);
   grad.addColorStop(0,"#ffffff");
   grad.addColorStop(0.45,"#dfe6ee");
   grad.addColorStop(1,"#8894a4");
   lctx.fillStyle=grad;lctx.fillText("J.A.R.V.I.S.",1200,260);
   lctx.shadowBlur=0;lctx.fillStyle="rgba(248,252,255,0.95)";
-  lctx.font="600 256px -apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
+  lctx.font="600 296px -apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
   lctx.fillText("J.A.R.V.I.S.",1200,260);
   const labelTex=new THREE.CanvasTexture(labelCanvas);labelTex.anisotropy=4;
 
-  const labelMat=new THREE.ShaderMaterial({
-    uniforms:{uMap:{value:labelTex},uTime:sharedUniforms.uTime,uEnergy:sharedUniforms.uEnergy},
-    vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader:`uniform sampler2D uMap;uniform float uTime;uniform float uEnergy;varying vec2 vUv;void main(){vec4 tex=texture2D(uMap,vUv);float fade=smoothstep(0.0,0.08,vUv.x)*smoothstep(1.0,0.92,vUv.x);float scan=0.88+0.12*sin(vUv.x*36.0-uTime*3.0);vec3 col=tex.rgb*scan*(1.0+uEnergy*0.25);gl_FragColor=vec4(col,tex.a*fade);}`,
-    transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide
-  });
+  const labelMats=[];
+  function makeLabelMat(phase){
+    const mat=new THREE.ShaderMaterial({
+      uniforms:{uMap:{value:labelTex},uTime:sharedUniforms.uTime,uEnergy:sharedUniforms.uEnergy,uPhase:{value:phase},uStoneColor:{value:new THREE.Color(0xffffff)}},
+      vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+      fragmentShader:`uniform sampler2D uMap;uniform float uTime;uniform float uEnergy;uniform float uPhase;uniform vec3 uStoneColor;varying vec2 vUv;void main(){vec4 tex=texture2D(uMap,vUv);float fade=smoothstep(0.0,0.06,vUv.x)*smoothstep(1.0,0.94,vUv.x);float scan=0.88+0.12*sin(vUv.x*36.0-uTime*3.0+uPhase);vec3 col=tex.rgb*scan*(0.85+uEnergy*0.25);col=mix(col, col*(0.75+uStoneColor*0.65), 0.75);gl_FragColor=vec4(col,tex.a*fade);}`,
+      transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide
+    });
+    labelMats.push(mat);
+    return mat;
+  }
 
-  const segX=28,segY=4,labelRadius=1.55,labelArc=1.42,labelHeight=0.58;
+  const segX=28,segY=4,labelRadius=1.55,labelArc=1.52,labelHeight=0.72;
   const labelPos=[],labelUv=[],labelIdx=[];
   for(let iy=0;iy<=segY;iy++){
     const v=iy/segY,y=(v-0.5)*labelHeight;
@@ -458,9 +487,62 @@ setState("idle");
   labelGeo.setAttribute("position",new THREE.Float32BufferAttribute(labelPos,3));
   labelGeo.setAttribute("uv",new THREE.Float32BufferAttribute(labelUv,2));
   labelGeo.setIndex(labelIdx);
-  const labelMesh=new THREE.Mesh(labelGeo,labelMat);
-  labelMesh.position.set(0,R+0.42,0.55);labelMesh.rotation.x=-0.14;
-  scene.add(labelMesh);
+
+  const labelGroup=new THREE.Group();
+  world.add(labelGroup);
+  const labelAngles=[0,Math.PI/2,Math.PI,-Math.PI/2];
+  labelAngles.forEach((angle,idx)=>{
+    const holder=new THREE.Group();
+    holder.rotation.y=angle;
+    const m=new THREE.Mesh(labelGeo,makeLabelMat(idx*1.57));
+    m.position.set(0,R+0.18,0.55);
+    m.rotation.x=-0.14;
+    holder.add(m);
+    labelGroup.add(holder);
+  });
+
+  // === КОРОНА НАД НАДПИСЯМИ (ОПУЩЕНА) ===
+  const crownGroup=new THREE.Group();
+  labelGroup.add(crownGroup);
+  const crownRadius=2.06;
+  const crownY=R+0.62;
+  const silverBase=new THREE.Color(0xdfe6ee);
+  const dimBase=new THREE.Color(0x9fb0c4);
+  const glowBase=new THREE.Color(0xbcc9d8);
+  const silverMat=new THREE.MeshBasicMaterial({color:0xdfe6ee,transparent:true,opacity:0.88,blending:THREE.AdditiveBlending,depthWrite:false});
+  const silverDimMat=new THREE.MeshBasicMaterial({color:0x9fb0c4,transparent:true,opacity:0.45,blending:THREE.AdditiveBlending,depthWrite:false});
+  const silverGlowMat=new THREE.MeshBasicMaterial({color:0xbcc9d8,transparent:true,opacity:0.22,blending:THREE.AdditiveBlending,depthWrite:false});
+
+  const baseRing=new THREE.Mesh(new THREE.TorusGeometry(crownRadius,0.024,8,96),silverMat);
+  baseRing.rotation.x=Math.PI/2;
+  baseRing.position.y=crownY;
+  crownGroup.add(baseRing);
+
+  const innerRing=new THREE.Mesh(new THREE.TorusGeometry(crownRadius-0.08,0.012,6,96),silverDimMat);
+  innerRing.rotation.x=Math.PI/2;
+  innerRing.position.y=crownY-0.03;
+  crownGroup.add(innerRing);
+
+  const glowRing=new THREE.Mesh(new THREE.TorusGeometry(crownRadius,0.06,8,96),silverGlowMat);
+  glowRing.rotation.x=Math.PI/2;
+  glowRing.position.y=crownY;
+  crownGroup.add(glowRing);
+
+  const spikeCount=24;
+  for(let i=0;i<spikeCount;i++){
+    const a=(i/spikeCount)*Math.PI*2;
+    const isTall=i%2===0;
+    const h=isTall?0.28:0.16;
+    const spike=new THREE.Mesh(new THREE.ConeGeometry(isTall?0.055:0.038,h,6),isTall?silverMat:silverDimMat);
+    spike.position.set(Math.cos(a)*crownRadius,crownY+h/2,Math.sin(a)*crownRadius);
+    spike.rotation.y=-a;
+    crownGroup.add(spike);
+    if(isTall){
+      const tip=new THREE.Mesh(new THREE.SphereGeometry(0.024,8,6),silverMat);
+      tip.position.set(Math.cos(a)*crownRadius,crownY+h+0.02,Math.sin(a)*crownRadius);
+      crownGroup.add(tip);
+    }
+  }
 
   function fitCamera(){
     const w=window.innerWidth,h=window.innerHeight,aspect=w/h;
@@ -472,7 +554,7 @@ setState("idle");
   }
   fitCamera();window.addEventListener("resize",fitCamera);
 
-  // === СЕНСОРНОЕ УПРАВЛЕНИЕ + ТАП ПО ОРБУ = ГОЛОС ===
+  // === СЕНСОРНОЕ УПРАВЛЕНИЕ + ТАП ПО ОРБУ/НАДПИСИ = ГОЛОС ===
   let targetX=0.12,targetY=0.25,rotX=0.12,rotY=0.25,velX=0,velY=0,dragging=false,lastX=0,lastY=0,pinchStart=1,scaleTarget=1,scaleCur=1,lastInteract=0;
   let tapStartX=0,tapStartY=0,tapStartTime=0,tapMoved=false;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -519,9 +601,9 @@ setState("idle");
       dragging=false;
       if(!tapMoved&&Date.now()-tapStartTime<350){
         const cx=window.innerWidth/2,cy=window.innerHeight/2;
-        const dist=Math.hypot(tapStartX-cx,tapStartY-cy);
-        const minDim=Math.min(window.innerWidth,window.innerHeight);
-        if(dist<minDim*0.42){
+        const dx=Math.abs(tapStartX-cx),dy=Math.abs(tapStartY-cy);
+        const w=window.innerWidth,h=window.innerHeight;
+        if(dx<w*0.48&&dy<h*0.55){
           if(window.toggleVoice)window.toggleVoice();
         }
       }
@@ -538,6 +620,7 @@ setState("idle");
   micBtn.addEventListener("click",()=>kick(3600));
 
   let t=0,energy=0.18;
+  const tmpColor=new THREE.Color();
   function animate(){
     requestAnimationFrame(animate);
     t+=0.016;
@@ -551,6 +634,19 @@ setState("idle");
 
     coreUniforms.uTime.value=t;coreUniforms.uEnergy.value=energy;
     sharedUniforms.uTime.value=t;sharedUniforms.uEnergy.value=energy;
+
+    // Вращение камней бесконечности
+    stoneRing.rotation.y+=(0.30+energy*0.55)*0.016*speed;
+
+    // Цвет свечения от камней (переливается по кругу)
+    const phase=(t*0.65)%6;
+    const i0=Math.floor(phase),i1=(i0+1)%6,frac=phase-i0;
+    tmpColor.copy(stoneColorObjs[i0]).lerp(stoneColorObjs[i1],frac);
+    labelMats.forEach(m=>{if(m.uniforms.uStoneColor)m.uniforms.uStoneColor.value.copy(tmpColor)});
+    silverMat.color.copy(silverBase).lerp(tmpColor,0.55);
+    silverDimMat.color.copy(dimBase).lerp(tmpColor,0.40);
+    silverGlowMat.color.copy(glowBase).lerp(tmpColor,0.65);
+    silverGlowMat.opacity=0.18+energy*0.25+Math.sin(t*3.0)*0.04;
 
     if(!dragging){
       targetY+=velY;targetX=clamp(targetX+velX,-1.25,1.25);velX*=0.93;velY*=0.93;
@@ -582,7 +678,19 @@ setState("idle");
     coreMesh.scale.setScalar(1+Math.sin(t*(2.4+energy*5.0))*(0.025+energy*0.035));
     const breath=1+Math.sin(t*(1.8+energy*2.0))*(0.008+energy*0.012);
     sphereGroup.scale.set(breath,breath,breath);
-    labelMesh.position.y=R+0.42+Math.sin(t*1.8)*0.04;
+
+    labelGroup.position.y=Math.sin(t*1.8)*0.04;
+    crownGroup.rotation.y+=(0.35+energy*0.75)*0.016*speed;
+
+    // Лёгкое мерцание камней
+    stones.forEach((s,idx)=>{
+      const pulse=0.88+0.12*Math.sin(t*4.0+idx*1.1);
+      s.mat.opacity=pulse;
+      s.spr.material.opacity=0.7+0.2*pulse;
+      s.spr.scale.setScalar(0.45*(0.9+0.2*pulse));
+      s.gem.rotation.x+=0.01*speed;
+      s.gem.rotation.y+=0.015*speed;
+    });
 
     renderer.render(scene,camera);
   }
