@@ -138,7 +138,27 @@ body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif;co
 <script>
 const WORKER_URL_KEY="jarvis_worker_url",MEMORY_KEY="jarvis_memory_v1",HISTORY_KEY="jarvis_chat_history_v1",MAX_STORE=40,MAX_SEND=14;
 const chatEl=document.getElementById("chat"),inputEl=document.getElementById("input"),sendBtn=document.getElementById("sendBtn"),micBtn=document.getElementById("micBtn"),imgBtn=document.getElementById("imgBtn"),fileInput=document.getElementById("fileInput"),statusEl=document.getElementById("status"),modalEl=document.getElementById("modal"),workerInput=document.getElementById("workerInput"),inputWrap=document.getElementById("inputWrap"),previewBar=document.getElementById("imgPreviewBar"),previewThumb=document.getElementById("imgPreviewThumb");
-let currentState="idle",audioPlayer=null,pendingImage=null,lastUploadedImage=null,listening=false,recognition=null;
+let currentState="idle",pendingImage=null,lastUploadedImage=null,listening=false,recognition=null;
+
+/* === АУДИО: один постоянный элемент + разблокировка на iOS === */
+const audioPlayer=new Audio();
+audioPlayer.preload="auto";
+let audioUnlocked=false;
+const SILENT_WAV="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+
+function unlockAudio(){
+  if(audioUnlocked)return;
+  audioUnlocked=true;
+  try{
+    audioPlayer.src=SILENT_WAV;
+    const p=audioPlayer.play();
+    if(p&&p.catch)p.catch(()=>{});
+  }catch(e){}
+}
+['touchstart','touchend','pointerdown','click','keydown'].forEach(ev=>{
+  document.addEventListener(ev,unlockAudio,{capture:true,passive:true});
+});
+setTimeout(()=>{ try{ audioPlayer.src=SILENT_WAV; audioPlayer.load(); }catch(e){} },100);
 
 function setStatus(t){statusEl.textContent=t||""}
 function setState(st){currentState=st;setStatus(st==="listening"?"Слушаю...":st==="thinking"?"Думаю...":st==="speaking"?"Говорю...":"Коснитесь орба, чтобы говорить")}
@@ -153,9 +173,50 @@ function extractReply(t){if(typeof t!=="string")return"";const s=t.trim().replac
 function addBubble(text,who,imgSrc,showHint){const d=document.createElement("div");d.className="msg "+who;if(imgSrc){const im=document.createElement("img");im.className="msg-img";im.src=imgSrc;im.alt=who==="user"?"Ваше изображение":"Изображение от JARVIS";d.appendChild(im);if(showHint){const h=document.createElement("div");h.className="img-hint";h.textContent="Удерживайте картинку, чтобы сохранить в «Фото»";d.appendChild(h)}}if(text){const t=document.createElement("div");t.className="msg-text";t.textContent=text;d.appendChild(t)}chatEl.appendChild(d);chatEl.scrollTop=chatEl.scrollHeight;return d}
 function renderHistory(){const h=loadHistory();chatEl.innerHTML="";addBubble("Слушаю, сэр.","jarvis");for(const x of h){if(!x||!x.role)continue;const txt=x.role==="assistant"?extractReply(x.content||""):(x.content||"");if(txt||x.img)addBubble(txt,x.role==="user"?"user":"jarvis",x.img||null,false)}}
 function clearPendingImage(){pendingImage=null;previewThumb.removeAttribute("src");previewBar.classList.add("hidden");fileInput.value=""}
-function stopAudio(){if(audioPlayer){try{audioPlayer.pause()}catch(e){}audioPlayer=null}if(window.speechSynthesis)speechSynthesis.cancel()}
-function fallbackSpeak(text){if(!window.speechSynthesis||!text){setState("idle");return}setState("speaking");const u=new SpeechSynthesisUtterance(text);u.lang="ru-RU";u.rate=1.03;u.pitch=0.92;const ru=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.startsWith("ru"));if(ru)u.voice=ru;u.onend=u.onerror=()=>setState("idle");speechSynthesis.speak(u)}
-function playReply(text,audio){stopAudio();if(audio){setState("speaking");audioPlayer=new Audio("data:audio/mpeg;base64,"+audio);audioPlayer.onended=()=>{audioPlayer=null;setState("idle")};audioPlayer.onerror=()=>{audioPlayer=null;fallbackSpeak(text)};audioPlayer.play().catch(()=>fallbackSpeak(text))}else fallbackSpeak(text)}
+
+function stopAudio(){
+  try{ audioPlayer.pause(); audioPlayer.currentTime=0; }catch(e){}
+  if(window.speechSynthesis)speechSynthesis.cancel();
+}
+
+function fallbackSpeak(text){
+  if(!window.speechSynthesis||!text){setState("idle");return}
+  setState("speaking");
+  const u=new SpeechSynthesisUtterance(text);
+  u.lang="ru-RU";u.rate=1.03;u.pitch=0.92;
+  const ru=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.startsWith("ru"));
+  if(ru)u.voice=ru;
+  u.onend=u.onerror=()=>setState("idle");
+  speechSynthesis.speak(u);
+}
+
+function playReply(text,audio){
+  if(listening){ setTimeout(()=>playReply(text,audio),400); return; }
+  stopAudio();
+  if(!audio){ fallbackSpeak(text); return; }
+  setState("speaking");
+  const src="data:audio/mpeg;base64,"+audio;
+  audioPlayer.onended=()=>{ setState("idle"); };
+  audioPlayer.onerror=()=>{ fallbackSpeak(text); };
+  audioPlayer.src=src;
+  const p=audioPlayer.play();
+  if(p&&p.catch){
+    p.catch(()=>{
+      /* iOS заблокировал — переключаем аудиосессию и пробуем ещё раз */
+      try{
+        audioPlayer.src=SILENT_WAV;
+        audioPlayer.play().catch(()=>{});
+      }catch(e){}
+      setTimeout(()=>{
+        audioPlayer.onended=()=>{ setState("idle"); };
+        audioPlayer.onerror=()=>{ fallbackSpeak(text); };
+        audioPlayer.src=src;
+        audioPlayer.play().catch(()=>fallbackSpeak(text));
+      },150);
+    });
+  }
+}
+
 function compressImage(file,maxSide=1024,q=.78){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{let w=im.width,h=im.height;if(w>h&&w>maxSide){h=Math.round(h*maxSide/w);w=maxSide}else if(h>=w&&h>maxSide){w=Math.round(w*maxSide/h);h=maxSide}const c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(im,0,0,w,h);res(c.toDataURL("image/jpeg",q))};im.onerror=()=>rej(new Error("Не удалось прочитать изображение"));im.src=r.result};r.onerror=()=>rej(new Error("Ошибка чтения файла"));r.readAsDataURL(file)})}
 async function fetchWithTimeout(url,opt,ms=20000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{return await fetch(url,Object.assign({},opt,{signal:c.signal}))}finally{clearTimeout(t)}}
 
@@ -218,12 +279,20 @@ if(SR){
   recognition.onstart=()=>{listening=true;micBtn.classList.add("listening");stopAudio();setState("listening");startWave()};
   recognition.onresult=e=>{const t=e.results[0][0].transcript;inputEl.value=t;send(t)};
   recognition.onerror=e=>setStatus("Микрофон: "+e.error);
-  recognition.onend=()=>{listening=false;micBtn.classList.remove("listening");if(currentState==="listening")setState("idle");stopWave()};
+  recognition.onend=()=>{
+    listening=false;
+    micBtn.classList.remove("listening");
+    if(currentState==="listening")setState("idle");
+    stopWave();
+    /* Переключаем аудиосессию iOS с "запись" обратно на "воспроизведение" */
+    try{ audioPlayer.src=SILENT_WAV; audioPlayer.play().catch(()=>{}); }catch(e){}
+  };
   recognition.onsoundstart=()=>{soundBoost=.45};
   recognition.onspeechstart=()=>{soundBoost=1};
   recognition.onspeechend=()=>{soundBoost=.3};
 }
 window.toggleVoice=function(){
+  unlockAudio();
   if(!recognition){alert("Голосовой ввод недоступен в этом браузере.");return}
   if(listening)recognition.stop();
   else{stopAudio();try{recognition.start()}catch(e){recognition.stop()}}
@@ -235,8 +304,8 @@ fileInput.onchange=async()=>{const f=fileInput.files&&fileInput.files[0];if(!f)r
 document.getElementById("imgCancelBtn").onclick=clearPendingImage;
 document.addEventListener("error",e=>{if(e.target&&e.target.tagName==="IMG"&&e.target.classList.contains("msg-img")){e.target.style.display="none";if(!e.target.nextSibling||!e.target.nextSibling.classList||!e.target.nextSibling.classList.contains("img-hint")){const d=document.createElement("div");d.className="img-hint";d.textContent="Не удалось загрузить изображение. Попробуйте ещё раз.";e.target.parentNode.appendChild(d)}}},true);
 
-sendBtn.onclick=()=>send(inputEl.value);
-inputEl.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();send(inputEl.value)}});
+sendBtn.onclick=()=>{unlockAudio();send(inputEl.value)};
+inputEl.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();unlockAudio();send(inputEl.value)}});
 document.getElementById("settingsBtn").onclick=openSettings;
 document.getElementById("cancelBtn").onclick=()=>modalEl.classList.add("hidden");
 document.getElementById("saveBtn").onclick=()=>{const u=workerInput.value.trim();if(u)localStorage.setItem(WORKER_URL_KEY,u);modalEl.classList.add("hidden")};
@@ -315,7 +384,6 @@ setState("idle");
   const cr3=makeArcRing(CORE_R*1.35,0.009,0xfff0b8,0.55,Math.PI*0.40,2);cr3.rotation.y=Math.PI*0.5;cr3.rotation.z=0.6;
   coreRings.add(cr1,cr2,cr3);
 
-  // === КАМНИ БЕСКОНЕЧНОСТИ В ЦЕНТРЕ (ВРАЩАЮТСЯ КОЛЬЦОМ) ===
   const stoneColors=[0x2196f3,0xffeb3b,0xf44336,0x9c27b0,0x4caf50,0xff9800];
   const stoneColorObjs=stoneColors.map(c=>new THREE.Color(c));
   const stoneRing=new THREE.Group();
@@ -343,7 +411,6 @@ setState("idle");
   stoneOrbitRing.rotation.x=Math.PI/2;
   stoneRing.add(stoneOrbitRing);
 
-  // === ЭНЕРГЕТИЧЕСКИЕ ПОТОКИ ОТ КАМНЕЙ К ЯДРУ ===
   const stoneStreams=[];
   stoneColors.forEach((hex,i)=>{
     const angle=(i/stoneColors.length)*Math.PI*2;
@@ -400,7 +467,6 @@ setState("idle");
   const surfBaseColor=new THREE.Color(0xffd98a);
   sphereGroup.add(new THREE.Points(surfGeo,surfMat));
 
-  // === ЛИНИИ ЭНЕРГИИ, ПРОНИЗЫВАЮЩИЕ ОРБ ===
   const veinGroups=[];
   const arcGroups=[];
   stoneColors.forEach((hex,i)=>{
@@ -496,7 +562,6 @@ setState("idle");
   sGeo.setAttribute("aBranch",new THREE.Float32BufferAttribute(lBranch,1));
   neuralGroup.add(new THREE.LineSegments(sGeo,synMat));
 
-  // === СЕРЕБРЯНАЯ КРУПНАЯ НАДПИСЬ БЕЗ ЛИНИЙ ===
   const labelCanvas=document.createElement("canvas");labelCanvas.width=2400;labelCanvas.height=520;
   const lctx=labelCanvas.getContext("2d");
   lctx.clearRect(0,0,2400,520);
@@ -557,7 +622,6 @@ setState("idle");
     labelGroup.add(holder);
   });
 
-  // === КОРОНА НАД НАДПИСЯМИ (ОПУЩЕНА) ===
   const crownGroup=new THREE.Group();
   labelGroup.add(crownGroup);
   const crownRadius=2.06;
@@ -610,7 +674,6 @@ setState("idle");
   }
   fitCamera();window.addEventListener("resize",fitCamera);
 
-  // === СЕНСОРНОЕ УПРАВЛЕНИЕ + ТАП ПО ОРБУ/НАДПИСИ = ГОЛОС ===
   let targetX=0.12,targetY=0.25,rotX=0.12,rotY=0.25,velX=0,velY=0,dragging=false,lastX=0,lastY=0,pinchStart=1,scaleTarget=1,scaleCur=1,lastInteract=0;
   let tapStartX=0,tapStartY=0,tapStartTime=0,tapMoved=false;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -691,10 +754,8 @@ setState("idle");
     coreUniforms.uTime.value=t;coreUniforms.uEnergy.value=energy;
     sharedUniforms.uTime.value=t;sharedUniforms.uEnergy.value=energy;
 
-    // Вращение камней бесконечности
     stoneRing.rotation.y+=(0.30+energy*0.55)*0.016*speed;
 
-    // Цвет свечения от камней (переливается по кругу)
     const phase=(t*0.65)%6;
     const i0=Math.floor(phase),i1=(i0+1)%6,frac=phase-i0;
     tmpColor.copy(stoneColorObjs[i0]).lerp(stoneColorObjs[i1],frac);
@@ -708,7 +769,6 @@ setState("idle");
     surfMat.color.copy(surfBaseColor).lerp(tmpColor,0.65);
     gridMat.color.copy(gridBaseColor).lerp(tmpColor,0.45);
 
-    // Пульсация потоков от камней и линий внутри орба
     stoneStreams.forEach((s,i)=>{
       s.mat.opacity=0.35+0.25*Math.sin(t*3.0+i)+energy*0.35;
     });
