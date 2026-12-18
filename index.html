@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="JARVIS">
 <meta name="theme-color" content="#05070b">
 <title>JARVIS</title>
-<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect fill='%2305070b' width='100' height='100' rx='22'/%3E%3Ccircle cx='50' cy='50' r='26' fill='none' stroke='%23ff8c1a' stroke-width='4'/%3E%3Ccircle cx='50' cy='50' r='12' fill='%23ffb84d'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect fill='%2305070b' width='100' height='100' rx='22'/%3E%3Ccircle cx='50' cy='50' r='26' fill='none' stroke='%23d8e0ea' stroke-width='4'/%3E%3Ccircle cx='50' cy='50' r='12' fill='%23eef2f7'/%3E%3C/svg%3E">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;width:100%;max-width:100vw;overflow:hidden;overflow-x:hidden;background:#05070b}
@@ -52,7 +52,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif;co
 .voice-wave span{width:3.5px;height:6px;border-radius:4px;background:linear-gradient(180deg,#ffe6b0,#ff7b00);box-shadow:0 0 8px rgba(255,145,30,.85);will-change:transform,opacity}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(6px)}
 .modal.hidden{display:none}
-.modal-card{width:100%;max-width:390px;background:#101620;border:1px solid rgba(255,160,50,.22);border-radius:16px;padding:18px}
+.modal-card{width:100%;max-width:390px;background:#101620;border:1px solid rgba(255,160,50,.22);border-radius:16px;padding:18px;max-height:88vh;overflow-y:auto}
 .modal-card h3{margin-bottom:10px;font-size:16px;color:#ffbd5c}
 .modal-card label{display:block;font-size:12px;color:#8b98a8;margin-bottom:6px}
 .modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
@@ -65,9 +65,22 @@ body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif;co
 .mem-btns{display:flex;gap:8px;margin-top:10px}
 .mem-btns .btn-text{flex:1;font-size:12px;padding:8px}
 #memClearBtn{color:#ff9d7a}
+.action-btn{margin-top:8px;padding:6px 12px;border-radius:10px;border:1px solid rgba(255,165,60,.4);background:rgba(255,140,20,.2);color:#ffd08a;font-size:13px;cursor:pointer}
+.action-btn:active{transform:scale(.96)}
+#micBtn{display:none!important}
+#devBox{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,160,50,.18);font-size:12px;color:#b8c4d0}
+#devBox b{color:#ffbd5c}
+#devBox label{display:block;font-size:11px;color:#8b98a8;margin:8px 0 4px}
+#devBox .input{padding:8px 12px!important;font-size:13px!important;border-radius:12px!important}
+#devList{margin-top:6px;line-height:1.5}
+#devList .dev{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed rgba(255,160,50,.12)}
+#devList .dev:last-child{border-bottom:none}
+#devList .dev.current{color:#ffd08a}
+#devList .meta{color:#8b98a8;font-size:11px}
 </style>
 </head>
 <body>
+
 <canvas id="jarvis-canvas"></canvas>
 
 <div class="header">
@@ -123,12 +136,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif;co
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const WORKER_URL_KEY="jarvis_worker_url", MEMORY_KEY="jarvis_memory_v1", HISTORY_KEY="jarvis_chat_history_v1", MAX_STORE=40, MAX_SEND=14;
-const chatEl=document.getElementById("chat"), inputEl=document.getElementById("input"), sendBtn=document.getElementById("sendBtn"), micBtn=document.getElementById("micBtn"), imgBtn=document.getElementById("imgBtn"), fileInput=document.getElementById("fileInput"), statusEl=document.getElementById("status"), modalEl=document.getElementById("modal"), workerInput=document.getElementById("workerInput"), inputWrap=document.getElementById("inputWrap"), previewBar=document.getElementById("imgPreviewBar"), previewThumb=document.getElementById("imgPreviewThumb");
-let currentState="idle", audioPlayer=null, pendingImage=null, lastUploadedImage=null, listening=false, recognition=null;
+const WORKER_URL_KEY="jarvis_worker_url",MEMORY_KEY="jarvis_memory_v1",HISTORY_KEY="jarvis_chat_history_v1",MAX_STORE=40,MAX_SEND=14;
+const chatEl=document.getElementById("chat"),inputEl=document.getElementById("input"),sendBtn=document.getElementById("sendBtn"),micBtn=document.getElementById("micBtn"),imgBtn=document.getElementById("imgBtn"),fileInput=document.getElementById("fileInput"),statusEl=document.getElementById("status"),modalEl=document.getElementById("modal"),workerInput=document.getElementById("workerInput"),inputWrap=document.getElementById("inputWrap"),previewBar=document.getElementById("imgPreviewBar"),previewThumb=document.getElementById("imgPreviewThumb");
+let currentState="idle",audioPlayer=null,pendingImage=null,lastUploadedImage=null,listening=false,recognition=null;
 
 function setStatus(t){statusEl.textContent=t||""}
-function setState(st){currentState=st;setStatus(st==="listening"?"Слушаю...":st==="thinking"?"Думаю...":st==="speaking"?"Говорю...":"")}
+function setState(st){currentState=st;setStatus(st==="listening"?"Слушаю...":st==="thinking"?"Думаю...":st==="speaking"?"Говорю...":"Коснитесь орба, чтобы говорить")}
 function getWorkerUrl(){return localStorage.getItem(WORKER_URL_KEY)||""}
 function loadMemory(){try{return JSON.parse(localStorage.getItem(MEMORY_KEY)||"{}")||{}}catch(e){return{}}}
 function saveMemory(m){try{localStorage.setItem(MEMORY_KEY,JSON.stringify(m||{}))}catch(e){}}
@@ -146,16 +159,29 @@ function playReply(text,audio){stopAudio();if(audio){setState("speaking");audioP
 function compressImage(file,maxSide=1024,q=.78){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{let w=im.width,h=im.height;if(w>h&&w>maxSide){h=Math.round(h*maxSide/w);w=maxSide}else if(h>=w&&h>maxSide){w=Math.round(w*maxSide/h);h=maxSide}const c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(im,0,0,w,h);res(c.toDataURL("image/jpeg",q))};im.onerror=()=>rej(new Error("Не удалось прочитать изображение"));im.src=r.result};r.onerror=()=>rej(new Error("Ошибка чтения файла"));r.readAsDataURL(file)})}
 async function fetchWithTimeout(url,opt,ms=20000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{return await fetch(url,Object.assign({},opt,{signal:c.signal}))}finally{clearTimeout(t)}}
 
+function executeAction(action,args){
+  let url="";
+  if(action==="timer"){const sec=Number(args.seconds)||300;const min=(sec/60).toFixed(2);url="shortcuts://run-shortcut?name="+encodeURIComponent("Jarvis Timer")+"&input=text&text="+encodeURIComponent(min)}
+  else if(action==="music"){url="shortcuts://run-shortcut?name="+encodeURIComponent("Jarvis Music")}
+  else if(action==="note"){url="shortcuts://run-shortcut?name="+encodeURIComponent("Jarvis Note")+"&input=text&text="+encodeURIComponent(args.text||"")}
+  else if(action==="reminder"){url="shortcuts://run-shortcut?name="+encodeURIComponent("Jarvis Reminder")+"&input=text&text="+encodeURIComponent(args.text||"")}
+  if(url)window.location.href=url;
+}
+function addActionButton(bubble,action,args){
+  const labels={timer:"⏱ Запустить таймер",music:"🎵 Включить музыку",note:"📝 Создать заметку",reminder:"🔔 Создать напоминание"};
+  const btn=document.createElement("button");btn.className="action-btn";btn.textContent=labels[action]||"Выполнить";btn.onclick=()=>executeAction(action,args);bubble.appendChild(btn);
+}
+
 async function send(rawText){
-  const text=(rawText||"").trim(), img=pendingImage;
+  const text=(rawText||"").trim(),img=pendingImage;
   if(!text&&!img)return;
-  const workerUrl=getWorkerUrl(); if(!workerUrl){openSettings();return}
+  const workerUrl=getWorkerUrl();if(!workerUrl){openSettings();return}
   const userText=text||"Осмотри это изображение и опиши, что на нём, сэр.";
   addBubble(userText,"user",img,false);
   if(img)lastUploadedImage=img;
-  inputEl.value=""; clearPendingImage(); sendBtn.disabled=true; setState("thinking");
+  inputEl.value="";clearPendingImage();sendBtn.disabled=true;setState("thinking");
 
-  const hist=loadHistory(), api=[];
+  const hist=loadHistory(),api=[];
   for(const h of hist.slice(-MAX_SEND)){
     if(!h||!h.role)continue;
     if(h.role==="user"){let txt=h.content||"";if(h.img)txt=(txt?txt+" ":"")+"[Пользователь отправил изображение]";api.push({role:"user",content:txt||"[Изображение]"})}
@@ -171,12 +197,13 @@ async function send(rawText){
     let rImg=data.image||null;
     if(!rImg&&data.use_last_image&&lastUploadedImage)rImg=lastUploadedImage;
     if(!rImg&&!img&&lastUploadedImage&&/(мо[её]|мою|мои|последн|загруженн).{0,25}(фото|картинк|изображен|снимок)/i.test(userText))rImg=lastUploadedImage;
-    addBubble(reply,"jarvis",rImg,!!rImg&&!(rImg===lastUploadedImage&&!data.image));
-    const up=loadHistory(); up.push({role:"user",content:userText,img:img||null},{role:"assistant",content:reply}); saveHistory(up);
+    const bubble=addBubble(reply,"jarvis",rImg,!!rImg&&!(rImg===lastUploadedImage&&!data.image));
+    if(data.action&&data.action!=="none")addActionButton(bubble,data.action,data.action_args||{});
+    const up=loadHistory();up.push({role:"user",content:userText,img:img||null},{role:"assistant",content:reply});saveHistory(up);
     playReply(reply,data.audio||null);
   }catch(e){
     const msg=e&&e.name==="AbortError"?"Превышено время ожидания, сэр. Попробуйте ещё раз.":"Сбой связи, сэр. "+(e&&e.message?e.message:"");
-    addBubble(msg,"jarvis"); setState("idle");
+    addBubble(msg,"jarvis");setState("idle");
   }finally{sendBtn.disabled=false}
 }
 
@@ -187,7 +214,7 @@ function stopWave(){waveActive=false;soundBoost=0;inputWrap.classList.remove("vo
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(SR){
-  recognition=new SR(); recognition.lang="ru-RU"; recognition.continuous=false; recognition.interimResults=false;
+  recognition=new SR();recognition.lang="ru-RU";recognition.continuous=false;recognition.interimResults=false;
   recognition.onstart=()=>{listening=true;micBtn.classList.add("listening");stopAudio();setState("listening");startWave()};
   recognition.onresult=e=>{const t=e.results[0][0].transcript;inputEl.value=t;send(t)};
   recognition.onerror=e=>setStatus("Микрофон: "+e.error);
@@ -196,7 +223,12 @@ if(SR){
   recognition.onspeechstart=()=>{soundBoost=1};
   recognition.onspeechend=()=>{soundBoost=.3};
 }
-micBtn.onclick=()=>{if(!recognition){alert("Голосовой ввод недоступен в этом браузере.");return}if(listening)recognition.stop();else{stopAudio();try{recognition.start()}catch(e){recognition.stop()}}};
+window.toggleVoice=function(){
+  if(!recognition){alert("Голосовой ввод недоступен в этом браузере.");return}
+  if(listening)recognition.stop();
+  else{stopAudio();try{recognition.start()}catch(e){recognition.stop()}}
+};
+micBtn.onclick=window.toggleVoice;
 
 imgBtn.onclick=()=>{fileInput.value="";fileInput.click()};
 fileInput.onchange=async()=>{const f=fileInput.files&&fileInput.files[0];if(!f)return;try{setStatus("Обрабатываю изображение...");pendingImage=await compressImage(f);previewThumb.src=pendingImage;previewBar.classList.remove("hidden");setStatus("")}catch(e){setStatus("Ошибка изображения: "+e.message)}};
@@ -215,10 +247,12 @@ document.getElementById("memClearBtn").onclick=()=>{saveMemory({facts:[]});rende
 renderHistory();
 const lastImg=[...loadHistory()].reverse().find(h=>h&&h.img);
 if(lastImg)lastUploadedImage=lastImg.img;
+setState("idle");
 </script>
+
 <script>
 (function(){
-  if(!window.THREE) return;
+  if(!window.THREE)return;
   const canvas=document.getElementById("jarvis-canvas");
   const renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:"high-performance"});
   const dpr=Math.min(window.devicePixelRatio||1,2);
@@ -227,19 +261,19 @@ if(lastImg)lastUploadedImage=lastImg.img;
   renderer.setClearColor(0x000000,0);
   const scene=new THREE.Scene();
   const camera=new THREE.PerspectiveCamera(45,window.innerWidth/window.innerHeight,0.1,200);
-  const world=new THREE.Group(); scene.add(world);
-  const sphereGroup=new THREE.Group(); world.add(sphereGroup);
-  const R=2.0, CORE_R=0.95;
+  const world=new THREE.Group();scene.add(world);
+  const sphereGroup=new THREE.Group();world.add(sphereGroup);
+  const R=2.0,CORE_R=0.95;
 
   function makeGlowTex(){
-    const c=document.createElement("canvas"); c.width=c.height=64;
+    const c=document.createElement("canvas");c.width=c.height=64;
     const ctx=c.getContext("2d");
     const g=ctx.createRadialGradient(32,32,0,32,32,32);
     g.addColorStop(0,"rgba(255,250,230,1)");
     g.addColorStop(0.25,"rgba(255,175,60,0.85)");
     g.addColorStop(0.6,"rgba(255,95,0,0.22)");
     g.addColorStop(1,"rgba(0,0,0,0)");
-    ctx.fillStyle=g; ctx.fillRect(0,0,64,64);
+    ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
     return new THREE.CanvasTexture(c);
   }
   const glowTex=makeGlowTex();
@@ -265,18 +299,18 @@ if(lastImg)lastUploadedImage=lastImg.img;
   const coreWire=new THREE.Mesh(new THREE.IcosahedronGeometry(CORE_R*1.08,1),coreWireMat);
   sphereGroup.add(coreWire);
 
-  const coreRings=new THREE.Group(); sphereGroup.add(coreRings);
+  const coreRings=new THREE.Group();sphereGroup.add(coreRings);
   function makeArcRing(radius,tube,color,opacity,arc,segs){
     const g=new THREE.Group();
     for(let i=0;i<segs;i++){
       const m=new THREE.Mesh(new THREE.TorusGeometry(radius,tube,6,24,arc),new THREE.MeshBasicMaterial({color,transparent:true,opacity,blending:THREE.AdditiveBlending,depthWrite:false}));
-      m.rotation.z=i*(Math.PI*2/segs); g.add(m);
+      m.rotation.z=i*(Math.PI*2/segs);g.add(m);
     }
     return g;
   }
   const cr1=makeArcRing(CORE_R*1.18,0.016,0xffd27d,0.85,Math.PI*0.72,3);
-  const cr2=makeArcRing(CORE_R*1.27,0.012,0xff8c1a,0.70,Math.PI*0.55,2); cr2.rotation.x=Math.PI*0.48; cr2.rotation.y=0.5;
-  const cr3=makeArcRing(CORE_R*1.35,0.009,0xfff0b8,0.55,Math.PI*0.40,2); cr3.rotation.y=Math.PI*0.5; cr3.rotation.z=0.6;
+  const cr2=makeArcRing(CORE_R*1.27,0.012,0xff8c1a,0.70,Math.PI*0.55,2);cr2.rotation.x=Math.PI*0.48;cr2.rotation.y=0.5;
+  const cr3=makeArcRing(CORE_R*1.35,0.009,0xfff0b8,0.55,Math.PI*0.40,2);cr3.rotation.y=Math.PI*0.5;cr3.rotation.z=0.6;
   coreRings.add(cr1,cr2,cr3);
 
   const sphereFresnelMat=new THREE.ShaderMaterial({
@@ -310,18 +344,18 @@ if(lastImg)lastUploadedImage=lastImg.img;
   const surfCount=650,surfArr=new Float32Array(surfCount*3);
   for(let i=0;i<surfCount;i++){
     const y=1-(i/(surfCount-1))*2,rad=Math.sqrt(Math.max(0,1-y*y)),th=i*2.399963229728653;
-    surfArr[i*3]=R*0.998*Math.cos(th)*rad; surfArr[i*3+1]=R*0.998*y; surfArr[i*3+2]=R*0.998*Math.sin(th)*rad;
+    surfArr[i*3]=R*0.998*Math.cos(th)*rad;surfArr[i*3+1]=R*0.998*y;surfArr[i*3+2]=R*0.998*Math.sin(th)*rad;
   }
   const surfGeo=new THREE.BufferGeometry();
   surfGeo.setAttribute("position",new THREE.BufferAttribute(surfArr,3));
   const surfMat=new THREE.PointsMaterial({map:glowTex,color:0xffd98a,size:0.065,sizeAttenuation:true,transparent:true,opacity:0.75,blending:THREE.AdditiveBlending,depthWrite:false});
   sphereGroup.add(new THREE.Points(surfGeo,surfMat));
 
-  const halo1=makeArcRing(R*1.03,0.010,0xffb347,0.55,Math.PI*0.62,2); halo1.rotation.x=Math.PI*0.46;
-  const halo2=makeArcRing(R*1.07,0.007,0xff6a00,0.42,Math.PI*0.42,2); halo2.rotation.x=Math.PI*0.54; halo2.rotation.y=0.7;
+  const halo1=makeArcRing(R*1.03,0.010,0xffb347,0.55,Math.PI*0.62,2);halo1.rotation.x=Math.PI*0.46;
+  const halo2=makeArcRing(R*1.07,0.007,0xff6a00,0.42,Math.PI*0.42,2);halo2.rotation.x=Math.PI*0.54;halo2.rotation.y=0.7;
   sphereGroup.add(halo1,halo2);
 
-  const neuralGroup=new THREE.Group(); world.add(neuralGroup);
+  const neuralGroup=new THREE.Group();world.add(neuralGroup);
   const layerRadii=[2.35,2.85,3.4,4.0],layerCounts=[28,26,22,18],layers=[];
   function fibSphere(count,radius,offset){
     const arr=[];
@@ -336,17 +370,17 @@ if(lastImg)lastUploadedImage=lastImg.img;
   for(let l=0;l<layers.length;l++){
     const curr=layers[l],prev=l>0?layers[l-1]:null;
     for(let i=0;i<curr.length;i++){
-      const node=curr[i]; nPos.push(node.pos.x,node.pos.y,node.pos.z); nDist.push(node.pos.length()); nBranch.push(node.branch);
+      const node=curr[i];nPos.push(node.pos.x,node.pos.y,node.pos.z);nDist.push(node.pos.length());nBranch.push(node.branch);
       if(prev){
         let b1=0,d1=Infinity;
         for(let j=0;j<prev.length;j++){const d=node.pos.distanceTo(prev[j].pos);if(d<d1){d1=d;b1=j}}
         const p1=prev[b1];
         lPos.push(p1.pos.x,p1.pos.y,p1.pos.z,node.pos.x,node.pos.y,node.pos.z);
-        lDist.push(p1.pos.length(),node.pos.length()); lBranch.push(node.branch,node.branch);
+        lDist.push(p1.pos.length(),node.pos.length());lBranch.push(node.branch,node.branch);
         if(i%3===0){
           const p2=prev[(b1+5)%prev.length];
           lPos.push(p2.pos.x,p2.pos.y,p2.pos.z,node.pos.x,node.pos.y,node.pos.z);
-          lDist.push(p2.pos.length(),node.pos.length()); lBranch.push(node.branch+0.1,node.branch+0.1);
+          lDist.push(p2.pos.length(),node.pos.length());lBranch.push(node.branch+0.1,node.branch+0.1);
         }
       }
     }
@@ -378,32 +412,35 @@ if(lastImg)lastUploadedImage=lastImg.img;
   sGeo.setAttribute("aBranch",new THREE.Float32BufferAttribute(lBranch,1));
   neuralGroup.add(new THREE.LineSegments(sGeo,synMat));
 
-  const labelCanvas=document.createElement("canvas"); labelCanvas.width=1024; labelCanvas.height=220;
+  // === СЕРЕБРЯНАЯ КРУПНАЯ НАДПИСЬ J.A.R.V.I.S. ===
+  const labelCanvas=document.createElement("canvas");labelCanvas.width=2400;labelCanvas.height=520;
   const lctx=labelCanvas.getContext("2d");
-  lctx.clearRect(0,0,1024,220);
-  lctx.strokeStyle="rgba(255,175,65,0.55)"; lctx.lineWidth=2;
-  lctx.beginPath(); lctx.moveTo(80,34); lctx.lineTo(944,34); lctx.stroke();
-  lctx.strokeStyle="rgba(255,130,25,0.35)";
-  lctx.beginPath(); lctx.moveTo(140,184); lctx.lineTo(884,184); lctx.stroke();
-  lctx.textAlign="center"; lctx.textBaseline="middle";
-  lctx.font="700 96px -apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
-  lctx.shadowColor="rgba(255,120,0,0.95)"; lctx.shadowBlur=28;
-  const grad=lctx.createLinearGradient(0,55,0,165);
-  grad.addColorStop(0,"#fff6dd"); grad.addColorStop(0.5,"#ffbe55"); grad.addColorStop(1,"#ff6a00");
-  lctx.fillStyle=grad; lctx.fillText("J.A.R.V.I.S.",512,110);
-  lctx.shadowBlur=0; lctx.fillStyle="rgba(255,248,225,0.92)";
-  lctx.font="600 94px -apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
-  lctx.fillText("J.A.R.V.I.S.",512,110);
-  const labelTex=new THREE.CanvasTexture(labelCanvas); labelTex.anisotropy=4;
+  lctx.clearRect(0,0,2400,520);
+  lctx.strokeStyle="rgba(210,220,232,0.55)";lctx.lineWidth=3;
+  lctx.beginPath();lctx.moveTo(190,86);lctx.lineTo(2210,86);lctx.stroke();
+  lctx.strokeStyle="rgba(170,183,198,0.35)";lctx.lineWidth=2;
+  lctx.beginPath();lctx.moveTo(320,434);lctx.lineTo(2080,434);lctx.stroke();
+  lctx.textAlign="center";lctx.textBaseline="middle";
+  lctx.font="700 260px -apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
+  lctx.shadowColor="rgba(225,238,255,0.92)";lctx.shadowBlur=70;
+  const grad=lctx.createLinearGradient(0,130,0,390);
+  grad.addColorStop(0,"#ffffff");
+  grad.addColorStop(0.45,"#dfe6ee");
+  grad.addColorStop(1,"#8894a4");
+  lctx.fillStyle=grad;lctx.fillText("J.A.R.V.I.S.",1200,260);
+  lctx.shadowBlur=0;lctx.fillStyle="rgba(248,252,255,0.95)";
+  lctx.font="600 256px -apple-system,BlinkMacSystemFont,'SF Pro Display',sans-serif";
+  lctx.fillText("J.A.R.V.I.S.",1200,260);
+  const labelTex=new THREE.CanvasTexture(labelCanvas);labelTex.anisotropy=4;
 
   const labelMat=new THREE.ShaderMaterial({
     uniforms:{uMap:{value:labelTex},uTime:sharedUniforms.uTime,uEnergy:sharedUniforms.uEnergy},
     vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader:`uniform sampler2D uMap;uniform float uTime;uniform float uEnergy;varying vec2 vUv;void main(){vec4 tex=texture2D(uMap,vUv);float fade=smoothstep(0.0,0.08,vUv.x)*smoothstep(1.0,0.92,vUv.x);float scan=0.88+0.12*sin(vUv.x*36.0-uTime*3.0);vec3 col=tex.rgb*scan*(1.0+uEnergy*0.35);gl_FragColor=vec4(col,tex.a*fade);}`,
+    fragmentShader:`uniform sampler2D uMap;uniform float uTime;uniform float uEnergy;varying vec2 vUv;void main(){vec4 tex=texture2D(uMap,vUv);float fade=smoothstep(0.0,0.08,vUv.x)*smoothstep(1.0,0.92,vUv.x);float scan=0.88+0.12*sin(vUv.x*36.0-uTime*3.0);vec3 col=tex.rgb*scan*(1.0+uEnergy*0.25);gl_FragColor=vec4(col,tex.a*fade);}`,
     transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide
   });
 
-  const segX=28,segY=4,labelRadius=1.55,labelArc=1.35,labelHeight=0.44;
+  const segX=28,segY=4,labelRadius=1.55,labelArc=1.42,labelHeight=0.58;
   const labelPos=[],labelUv=[],labelIdx=[];
   for(let iy=0;iy<=segY;iy++){
     const v=iy/segY,y=(v-0.5)*labelHeight;
@@ -422,7 +459,7 @@ if(lastImg)lastUploadedImage=lastImg.img;
   labelGeo.setAttribute("uv",new THREE.Float32BufferAttribute(labelUv,2));
   labelGeo.setIndex(labelIdx);
   const labelMesh=new THREE.Mesh(labelGeo,labelMat);
-  labelMesh.position.set(0,R+0.78,0.55); labelMesh.rotation.x=-0.14;
+  labelMesh.position.set(0,R+0.42,0.55);labelMesh.rotation.x=-0.14;
   scene.add(labelMesh);
 
   function fitCamera(){
@@ -430,32 +467,69 @@ if(lastImg)lastUploadedImage=lastImg.img;
     camera.aspect=aspect;
     const vFov=camera.fov*Math.PI/180,tanV=Math.tan(vFov/2),tanH=tanV*aspect;
     camera.position.set(0,0,Math.max(R/(0.78*tanH),R/(0.52*tanV),6.2));
-    camera.lookAt(0,0,0); camera.updateProjectionMatrix();
-    renderer.setSize(w,h); sharedUniforms.uVP.value=h*dpr;
+    camera.lookAt(0,0,0);camera.updateProjectionMatrix();
+    renderer.setSize(w,h);sharedUniforms.uVP.value=h*dpr;
   }
-  fitCamera(); window.addEventListener("resize",fitCamera);
+  fitCamera();window.addEventListener("resize",fitCamera);
 
+  // === СЕНСОРНОЕ УПРАВЛЕНИЕ + ТАП ПО ОРБУ = ГОЛОС ===
   let targetX=0.12,targetY=0.25,rotX=0.12,rotY=0.25,velX=0,velY=0,dragging=false,lastX=0,lastY=0,pinchStart=1,scaleTarget=1,scaleCur=1,lastInteract=0;
+  let tapStartX=0,tapStartY=0,tapStartTime=0,tapMoved=false;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const isUi=t=>!!(t&&t.closest&&t.closest("input,textarea,button,.modal,.modal-card,.msg,.input-wrap"));
+
   window.addEventListener("touchstart",e=>{
-    if(isUi(e.target))return; lastInteract=Date.now();
-    if(e.touches.length===1){dragging=true;lastX=e.touches[0].clientX;lastY=e.touches[0].clientY;velX=velY=0}
-    else if(e.touches.length===2){dragging=false;pinchStart=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)||1}
+    if(isUi(e.target))return;
+    lastInteract=Date.now();
+    if(e.touches.length===1){
+      dragging=true;
+      lastX=e.touches[0].clientX;
+      lastY=e.touches[0].clientY;
+      velX=velY=0;
+      tapStartX=e.touches[0].clientX;
+      tapStartY=e.touches[0].clientY;
+      tapStartTime=Date.now();
+      tapMoved=false;
+    }else if(e.touches.length===2){
+      dragging=false;
+      pinchStart=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)||1;
+    }
   },{passive:true});
+
   window.addEventListener("touchmove",e=>{
-    if(isUi(e.target))return; lastInteract=Date.now();
+    if(isUi(e.target))return;
+    lastInteract=Date.now();
     if(e.touches.length===1&&dragging){
-      const x=e.touches[0].clientX,y=e.touches[0].clientY,dx=x-lastX,dy=y-lastY; lastX=x;lastY=y;
-      targetY+=dx*0.0085; targetX=clamp(targetX+dy*0.0085,-1.25,1.25); velY=dx*0.004; velX=dy*0.004;
+      const x=e.touches[0].clientX,y=e.touches[0].clientY;
+      if(Math.abs(x-tapStartX)>12||Math.abs(y-tapStartY)>12)tapMoved=true;
+      const dx=x-lastX,dy=y-lastY;
+      lastX=x;lastY=y;
+      targetY+=dx*0.0085;
+      targetX=clamp(targetX+dy*0.0085,-1.25,1.25);
+      velY=dx*0.004;
+      velX=dy*0.004;
     }else if(e.touches.length===2){
       const dist=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)||1;
       scaleTarget=clamp(dist/pinchStart,0.78,1.28);
     }
   },{passive:true});
+
   window.addEventListener("touchend",e=>{
-    if(e.touches.length===0)dragging=false;
-    else if(e.touches.length===1){dragging=true;lastX=e.touches[0].clientX;lastY=e.touches[0].clientY}
+    if(e.touches.length===0){
+      dragging=false;
+      if(!tapMoved&&Date.now()-tapStartTime<350){
+        const cx=window.innerWidth/2,cy=window.innerHeight/2;
+        const dist=Math.hypot(tapStartX-cx,tapStartY-cy);
+        const minDim=Math.min(window.innerWidth,window.innerHeight);
+        if(dist<minDim*0.42){
+          if(window.toggleVoice)window.toggleVoice();
+        }
+      }
+    }else if(e.touches.length===1){
+      dragging=true;
+      lastX=e.touches[0].clientX;
+      lastY=e.touches[0].clientY;
+    }
   },{passive:true});
 
   let manualUntil=0;
@@ -475,16 +549,16 @@ if(lastImg)lastUploadedImage=lastImg.img;
     if(manual&&!listeningNow&&!thinkingNow&&!speakingNow){targetEnergy=0.75;speed=1.8}
     energy+=(targetEnergy-energy)*0.09;
 
-    coreUniforms.uTime.value=t; coreUniforms.uEnergy.value=energy;
-    sharedUniforms.uTime.value=t; sharedUniforms.uEnergy.value=energy;
+    coreUniforms.uTime.value=t;coreUniforms.uEnergy.value=energy;
+    sharedUniforms.uTime.value=t;sharedUniforms.uEnergy.value=energy;
 
     if(!dragging){
-      targetY+=velY; targetX=clamp(targetX+velX,-1.25,1.25); velX*=0.93; velY*=0.93;
-      if(Date.now()-lastInteract>1400){targetY+=(0.004+energy*0.006)*speed; targetX+=(0.12-targetX)*0.008}
+      targetY+=velY;targetX=clamp(targetX+velX,-1.25,1.25);velX*=0.93;velY*=0.93;
+      if(Date.now()-lastInteract>1400){targetY+=(0.004+energy*0.006)*speed;targetX+=(0.12-targetX)*0.008}
     }
-    rotY+=(targetY-rotY)*0.10; rotX+=(targetX-rotX)*0.10;
-    world.rotation.y=rotY; world.rotation.x=rotX;
-    scaleCur+=(scaleTarget-scaleCur)*0.10; world.scale.setScalar(scaleCur);
+    rotY+=(targetY-rotY)*0.10;rotX+=(targetX-rotX)*0.10;
+    world.rotation.y=rotY;world.rotation.x=rotX;
+    scaleCur+=(scaleTarget-scaleCur)*0.10;world.scale.setScalar(scaleCur);
 
     sphereGroup.rotation.y+=(0.006+energy*0.018)*speed;
     sphereGroup.rotation.x=Math.sin(t*0.4)*0.08;
@@ -508,11 +582,118 @@ if(lastImg)lastUploadedImage=lastImg.img;
     coreMesh.scale.setScalar(1+Math.sin(t*(2.4+energy*5.0))*(0.025+energy*0.035));
     const breath=1+Math.sin(t*(1.8+energy*2.0))*(0.008+energy*0.012);
     sphereGroup.scale.set(breath,breath,breath);
-    labelMesh.position.y=R+0.78+Math.sin(t*1.8)*0.04;
+    labelMesh.position.y=R+0.42+Math.sin(t*1.8)*0.04;
 
     renderer.render(scene,camera);
   }
   animate();
+})();
+</script>
+
+<script>
+(function(){
+  const DEVICE_ID_KEY="jarvis_device_id",DEVICE_NAME_KEY="jarvis_device_name",SYNC_ID_KEY="jarvis_sync_id",GEO_OK_KEY="jarvis_geo_ok";
+  let lastGeo=null;
+  function getDeviceId(){let id=localStorage.getItem(DEVICE_ID_KEY);if(!id){id="dev-"+Math.random().toString(36).slice(2,10);localStorage.setItem(DEVICE_ID_KEY,id)}return id}
+  function getDeviceName(){let n=localStorage.getItem(DEVICE_NAME_KEY);if(!n){n=/iPhone/.test(navigator.userAgent)?"iPhone":/iPad/.test(navigator.userAgent)?"iPad":"Браузер";localStorage.setItem(DEVICE_NAME_KEY,n)}return n}
+  function getSyncId(){return localStorage.getItem(SYNC_ID_KEY)||"default"}
+  function requestGeo(){if(!navigator.geolocation)return;navigator.geolocation.getCurrentPosition(p=>{lastGeo={lat:p.coords.latitude,lon:p.coords.longitude};localStorage.setItem(GEO_OK_KEY,"1")},()=>{localStorage.removeItem(GEO_OK_KEY)},{maximumAge:600000,timeout:6000})}
+  if(localStorage.getItem(GEO_OK_KEY)==="1")requestGeo();
+
+  const origFetch=window.fetch.bind(window);
+  window.fetch=function(input,init){
+    try{
+      if(init&&String(init.method||"").toUpperCase()==="POST"&&typeof init.body==="string"){
+        const p=JSON.parse(init.body);
+        if(p&&Array.isArray(p.messages)){
+          p.deviceId=getDeviceId();p.deviceName=getDeviceName();p.syncId=getSyncId();
+          if(lastGeo)p.geo=lastGeo;
+          try{p.history=JSON.parse(localStorage.getItem("jarvis_chat_history_v1")||"[]")}catch(e){p.history=[]}
+          init=Object.assign({},init,{body:JSON.stringify(p)});
+        }
+      }
+    }catch(e){}
+    return origFetch(input,init);
+  };
+
+  let cachedDevices={};
+  async function pullSync(silent){
+    const workerUrl=(typeof getWorkerUrl==="function")?getWorkerUrl():"";
+    if(!workerUrl)return;
+    try{
+      const r=await origFetch(workerUrl+"?pull=1&sync="+encodeURIComponent(getSyncId()));
+      const d=await r.json();
+      if(d.memory&&typeof d.memory==="object"&&typeof saveMemory==="function")saveMemory(d.memory);
+      if(d.devices&&typeof d.devices==="object"){cachedDevices=d.devices;renderDevices()}
+      if(Array.isArray(d.history)){
+        let local=[];try{local=JSON.parse(localStorage.getItem("jarvis_chat_history_v1")||"[]")}catch(e){}
+        if(d.history.length>local.length){
+          localStorage.setItem("jarvis_chat_history_v1",JSON.stringify(d.history));
+          if(typeof renderHistory==="function")renderHistory();
+          if(!silent&&typeof setStatus==="function"){setStatus("Синхронизировано");setTimeout(()=>setStatus(""),1500)}
+        }
+      }
+    }catch(e){}
+  }
+  setInterval(()=>pullSync(true),30000);
+  setTimeout(()=>pullSync(true),1500);
+
+  function renderDevices(){
+    const el=document.getElementById("devList");
+    if(!el)return;
+    const list=Object.entries(cachedDevices||{}).map(([id,info])=>({id,...info}));
+    if(!list.length){el.textContent="Пока нет данных (отправьте сообщение).";return}
+    const cur=getDeviceId();
+    el.innerHTML=list.sort((a,b)=>(b.lastSeen||0)-(a.lastSeen||0)).map(x=>{
+      const dt=x.lastSeen?new Date(x.lastSeen):null;
+      const loc=[x.city,x.country].filter(Boolean).join(", ");
+      return `<div class="dev ${x.id===cur?"current":""}">
+        <span>${x.name||"Устройство"}${x.id===cur?" (это)":""}</span>
+        <span class="meta">${loc}${dt?" · "+dt.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):""}</span>
+      </div>`;
+    }).join("");
+  }
+
+  const modalCard=document.querySelector(".modal-card");
+  if(modalCard&&!document.getElementById("devBox")){
+    const box=document.createElement("div");
+    box.id="devBox";
+    box.innerHTML=`
+      <b>Это устройство</b>
+      <label>Имя устройства (как его видит JARVIS)</label>
+      <input class="input" id="deviceNameInput" placeholder="iPhone 14">
+      <label>Код синхронизации (одинаковый на всех устройствах)</label>
+      <input class="input" id="syncIdInput" placeholder="default">
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn-text" id="saveDeviceBtn" style="font-size:12px;padding:8px 12px">Сохранить</button>
+        <button class="btn-text" id="geoBtn" style="font-size:12px;padding:8px 12px">Геолокация</button>
+        <button class="btn-text" id="refreshDevBtn" style="font-size:12px;padding:8px 12px">Обновить</button>
+      </div>
+      <label style="margin-top:12px">Мои устройства</label>
+      <div id="devList">—</div>
+    `;
+    const memBox=document.getElementById("memBox");
+    if(memBox)modalCard.insertBefore(box,memBox);else modalCard.appendChild(box);
+
+    const nameInput=document.getElementById("deviceNameInput");
+    const syncInput=document.getElementById("syncIdInput");
+    const settingsBtn=document.getElementById("settingsBtn");
+    if(settingsBtn)settingsBtn.addEventListener("click",()=>{
+      setTimeout(()=>{
+        nameInput.value=getDeviceName();
+        syncInput.value=getSyncId();
+        renderDevices();
+        pullSync(true);
+      },60);
+    });
+    document.getElementById("saveDeviceBtn").onclick=()=>{
+      const n=nameInput.value.trim();if(n)localStorage.setItem(DEVICE_NAME_KEY,n);
+      const s=syncInput.value.trim();if(s)localStorage.setItem(SYNC_ID_KEY,s);
+      pullSync(false);
+    };
+    document.getElementById("geoBtn").onclick=()=>{requestGeo()};
+    document.getElementById("refreshDevBtn").onclick=()=>{pullSync(false);renderDevices()};
+  }
 })();
 </script>
 </body>
